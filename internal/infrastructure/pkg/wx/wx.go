@@ -6,9 +6,9 @@ import (
 
 	"github.com/goairix/wx/v2/miniapp"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/redis"
-	wxCache "github.com/dysodeng/app/internal/infrastructure/pkg/wx/cache"
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/pkg/redis"
+	wxCache "github.com/goairix/app/internal/infrastructure/pkg/wx/cache"
 )
 
 var (

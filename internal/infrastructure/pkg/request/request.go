@@ -15,8 +15,8 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/trace"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
 
 func request(requestUrl, method string, body io.Reader, opts ...Option) ([]byte, int, error) {

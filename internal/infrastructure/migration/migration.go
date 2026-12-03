@@ -5,9 +5,9 @@ import (
 
 	"github.com/go-gormigrate/gormigrate/v2"
 
-	"github.com/dysodeng/app/internal/infrastructure/persistence/entity/permission"
-	"github.com/dysodeng/app/internal/infrastructure/persistence/transactions"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/persistence/entity/permission"
+	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
 )
 
 // 定义数据库迁移

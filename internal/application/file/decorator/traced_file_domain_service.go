@@ -5,10 +5,10 @@ import (
 
 	"github.com/google/uuid"
 
-	fileModel "github.com/dysodeng/app/internal/domain/file/model"
-	fileDomainSvc "github.com/dysodeng/app/internal/domain/file/service"
-	fileVO "github.com/dysodeng/app/internal/domain/file/valueobject"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/trace"
+	fileModel "github.com/goairix/app/internal/domain/file/model"
+	fileDomainSvc "github.com/goairix/app/internal/domain/file/service"
+	fileVO "github.com/goairix/app/internal/domain/file/valueobject"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
 
 type TracedFileDomainService struct {

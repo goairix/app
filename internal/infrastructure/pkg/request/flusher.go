@@ -3,7 +3,7 @@ package request
 import (
 	"net/http"
 
-	"github.com/dysodeng/app/internal/infrastructure/pkg/helper"
+	"github.com/goairix/app/internal/infrastructure/pkg/helper"
 )
 
 // Flusher is a wrapper for http.ResponseWriter with Flush method.

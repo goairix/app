@@ -11,7 +11,7 @@ import (
 	otelmq "github.com/goairix/mq/observability/otel/v2"
 	mqv2 "github.com/goairix/mq/v2"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/config"
 )
 
 const QueuePrefix = "app-service"

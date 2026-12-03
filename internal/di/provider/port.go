@@ -1,14 +1,14 @@
 package provider
 
 import (
-	domainFilePort "github.com/dysodeng/app/internal/domain/file/port"
-	domainSharedPort "github.com/dysodeng/app/internal/domain/shared/port"
-	"github.com/dysodeng/app/internal/infrastructure/adapter/file"
-	sharedAdapter "github.com/dysodeng/app/internal/infrastructure/adapter/shared"
-	"github.com/dysodeng/app/internal/infrastructure/config"
-	"github.com/dysodeng/app/internal/infrastructure/event"
-	"github.com/dysodeng/app/internal/infrastructure/persistence/transactions"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/storage"
+	domainFilePort "github.com/goairix/app/internal/domain/file/port"
+	domainSharedPort "github.com/goairix/app/internal/domain/shared/port"
+	"github.com/goairix/app/internal/infrastructure/adapter/file"
+	sharedAdapter "github.com/goairix/app/internal/infrastructure/adapter/shared"
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/event"
+	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
+	"github.com/goairix/app/internal/infrastructure/pkg/storage"
 )
 
 // ProvideFileStoragePort 提供端口适配器：文件存储

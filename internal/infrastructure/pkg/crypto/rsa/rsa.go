@@ -10,7 +10,7 @@ import (
 
 	"github.com/pkg/errors"
 
-	pkgCrypto "github.com/dysodeng/app/internal/infrastructure/pkg/crypto"
+	pkgCrypto "github.com/goairix/app/internal/infrastructure/pkg/crypto"
 )
 
 // Encrypt 签名

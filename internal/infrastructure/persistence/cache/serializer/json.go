@@ -3,7 +3,7 @@ package serializer
 import (
 	"github.com/bytedance/sonic"
 
-	"github.com/dysodeng/app/internal/infrastructure/persistence/cache/contracts"
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/contracts"
 )
 
 type jsonSerializer[T any] struct{}

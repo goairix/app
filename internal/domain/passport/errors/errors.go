@@ -1,6 +1,6 @@
 package errors
 
-import domainErrors "github.com/dysodeng/app/internal/domain/shared/errors"
+import domainErrors "github.com/goairix/app/internal/domain/shared/errors"
 
 const (
 	CodePassportUserGrantTypeInvalid      = "PASSPORT_USER_GRANT_TYPE_INVALID"

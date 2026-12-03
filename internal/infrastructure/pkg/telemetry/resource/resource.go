@@ -7,7 +7,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/resource"
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/config"
 )
 
 var globalResource *resource.Resource

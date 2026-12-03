@@ -3,7 +3,7 @@ package repository
 import (
 	"context"
 
-	"github.com/dysodeng/app/internal/domain/file/model"
+	"github.com/goairix/app/internal/domain/file/model"
 )
 
 // UploaderRepository 文件上传仓储接口

@@ -13,8 +13,8 @@ import (
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/websocket/message"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/pkg/websocket/message"
 )
 
 const (

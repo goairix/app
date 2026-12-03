@@ -12,7 +12,7 @@ import (
 	"go.uber.org/zap"
 	gormLogger "gorm.io/gorm/logger"
 
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
 )
 
 const defaultSlowThresholdTime = 300 * time.Millisecond

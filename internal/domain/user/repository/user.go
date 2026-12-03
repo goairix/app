@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/dysodeng/app/internal/domain/user/model"
+	"github.com/goairix/app/internal/domain/user/model"
 )
 
 // UserRepository 用户仓储接口

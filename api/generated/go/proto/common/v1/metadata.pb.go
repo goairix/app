@@ -211,8 +211,8 @@ const file_proto_common_v1_metadata_proto_rawDesc = "" +
 	"\x03env\x18\x04 \x01(\tR\x03env\x12\x12\n" +
 	"\x04tags\x18\x05 \x03(\tR\x04tags2H\n" +
 	"\x0fMetadataService\x125\n" +
-	"\bMetadata\x12\x13.v1.MetadataRequest\x1a\x14.v1.MetadataResponseBy\n" +
-	"\x06com.v1B\rMetadataProtoP\x01Z8github.com/dysodeng/app/api/generated/go/proto/common/v1\xa2\x02\x03VXX\xaa\x02\x02V1\xca\x02\x02V1\xe2\x02\x0eV1\\GPBMetadata\xea\x02\x02V1b\x06proto3"
+	"\bMetadata\x12\x13.v1.MetadataRequest\x1a\x14.v1.MetadataResponseBx\n" +
+	"\x06com.v1B\rMetadataProtoP\x01Z7github.com/goairix/app/api/generated/go/proto/common/v1\xa2\x02\x03VXX\xaa\x02\x02V1\xca\x02\x02V1\xe2\x02\x0eV1\\GPBMetadata\xea\x02\x02V1b\x06proto3"
 
 var (
 	file_proto_common_v1_metadata_proto_rawDescOnce sync.Once

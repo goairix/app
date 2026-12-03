@@ -8,18 +8,18 @@ import (
 
 	"github.com/dysodeng/fs"
 
-	"github.com/dysodeng/app/internal/application/file/dto/command"
-	"github.com/dysodeng/app/internal/application/file/dto/response"
-	fileErrors "github.com/dysodeng/app/internal/domain/file/errors"
-	fileEvent "github.com/dysodeng/app/internal/domain/file/event"
-	fileModel "github.com/dysodeng/app/internal/domain/file/model"
-	filePort "github.com/dysodeng/app/internal/domain/file/port"
-	fileRepository "github.com/dysodeng/app/internal/domain/file/repository"
-	"github.com/dysodeng/app/internal/domain/file/service"
-	domainEvent "github.com/dysodeng/app/internal/domain/shared/event"
-	sharedPort "github.com/dysodeng/app/internal/domain/shared/port"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/trace"
+	"github.com/goairix/app/internal/application/file/dto/command"
+	"github.com/goairix/app/internal/application/file/dto/response"
+	fileErrors "github.com/goairix/app/internal/domain/file/errors"
+	fileEvent "github.com/goairix/app/internal/domain/file/event"
+	fileModel "github.com/goairix/app/internal/domain/file/model"
+	filePort "github.com/goairix/app/internal/domain/file/port"
+	fileRepository "github.com/goairix/app/internal/domain/file/repository"
+	"github.com/goairix/app/internal/domain/file/service"
+	domainEvent "github.com/goairix/app/internal/domain/shared/event"
+	sharedPort "github.com/goairix/app/internal/domain/shared/port"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
 
 // UploaderApplicationService 文件上传应用服务

@@ -1,7 +1,7 @@
 package file
 
 import (
-	"github.com/dysodeng/app/internal/application/file/dto/command"
+	"github.com/goairix/app/internal/application/file/dto/command"
 )
 
 // Part 文件分片

@@ -10,7 +10,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/schema"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/config"
 )
 
 var db *gorm.DB

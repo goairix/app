@@ -3,8 +3,8 @@ package shared
 import (
 	"context"
 
-	domainPort "github.com/dysodeng/app/internal/domain/shared/port"
-	infraTx "github.com/dysodeng/app/internal/infrastructure/persistence/transactions"
+	domainPort "github.com/goairix/app/internal/domain/shared/port"
+	infraTx "github.com/goairix/app/internal/infrastructure/persistence/transactions"
 )
 
 // TransactionManagerAdapter 事务管理器适配器

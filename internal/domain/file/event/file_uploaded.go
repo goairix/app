@@ -3,7 +3,7 @@ package event
 import (
 	"github.com/google/uuid"
 
-	domainEvent "github.com/dysodeng/app/internal/domain/shared/event"
+	domainEvent "github.com/goairix/app/internal/domain/shared/event"
 )
 
 // FileUploadedEventType 文件上传事件

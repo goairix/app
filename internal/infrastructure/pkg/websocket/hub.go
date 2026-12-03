@@ -9,8 +9,8 @@ import (
 	"github.com/bytedance/sonic"
 	"go.opentelemetry.io/otel/metric"
 
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/metrics"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/websocket/message"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/metrics"
+	"github.com/goairix/app/internal/infrastructure/pkg/websocket/message"
 )
 
 var (

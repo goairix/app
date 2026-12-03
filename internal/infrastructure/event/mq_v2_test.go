@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
-	appmq "github.com/dysodeng/app/internal/infrastructure/pkg/mq"
+	"github.com/goairix/app/internal/infrastructure/config"
+	appmq "github.com/goairix/app/internal/infrastructure/pkg/mq"
 	mqv2 "github.com/goairix/mq/v2"
 	"go.uber.org/zap"
 )

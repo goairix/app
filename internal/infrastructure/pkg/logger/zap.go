@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"time"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/config"
 	rotateLogs "github.com/lestrrat-go/file-rotatelogs"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"

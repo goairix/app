@@ -1,6 +1,6 @@
 package main
 
-import "github.com/dysodeng/app/cmd/app"
+import "github.com/goairix/app/cmd/app"
 
 func main() {
 	app.Execute()

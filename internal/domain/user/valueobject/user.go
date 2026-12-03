@@ -4,8 +4,8 @@ import (
 	"context"
 	"strings"
 
-	"github.com/dysodeng/app/internal/domain/user/errors"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/storage"
+	"github.com/goairix/app/internal/domain/user/errors"
+	"github.com/goairix/app/internal/infrastructure/pkg/storage"
 )
 
 const (

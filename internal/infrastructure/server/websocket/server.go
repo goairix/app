@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/websocket"
-	webSocket "github.com/dysodeng/app/internal/interfaces/websocket"
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/pkg/websocket"
+	webSocket "github.com/goairix/app/internal/interfaces/websocket"
 )
 
 // Server WebSocket服务

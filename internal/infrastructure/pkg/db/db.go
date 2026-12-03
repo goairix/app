@@ -5,7 +5,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/config"
 )
 
 func Initialize(cfg *config.Config) (*gorm.DB, error) {

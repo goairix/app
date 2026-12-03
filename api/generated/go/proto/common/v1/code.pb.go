@@ -87,8 +87,8 @@ const file_proto_common_v1_code_proto_rawDesc = "" +
 	"\aSUCCESS\x10\x00\x12\t\n" +
 	"\x05ERROR\x10\x01\x12\x12\n" +
 	"\fSYSTEM_ERROR\x10\xa0\x8d\x06\x12\x13\n" +
-	"\rINVALID_PARAM\x10\xa1\x8d\x06Bu\n" +
-	"\x06com.v1B\tCodeProtoP\x01Z8github.com/dysodeng/app/api/generated/go/proto/common/v1\xa2\x02\x03VXX\xaa\x02\x02V1\xca\x02\x02V1\xe2\x02\x0eV1\\GPBMetadata\xea\x02\x02V1b\x06proto3"
+	"\rINVALID_PARAM\x10\xa1\x8d\x06Bt\n" +
+	"\x06com.v1B\tCodeProtoP\x01Z7github.com/goairix/app/api/generated/go/proto/common/v1\xa2\x02\x03VXX\xaa\x02\x02V1\xca\x02\x02V1\xe2\x02\x0eV1\\GPBMetadata\xea\x02\x02V1b\x06proto3"
 
 var (
 	file_proto_common_v1_code_proto_rawDescOnce sync.Once

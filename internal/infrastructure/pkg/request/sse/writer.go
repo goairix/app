@@ -9,7 +9,7 @@ import (
 	"github.com/bytedance/sonic"
 	"github.com/pkg/errors"
 
-	"github.com/dysodeng/app/internal/infrastructure/pkg/helper"
+	"github.com/goairix/app/internal/infrastructure/pkg/helper"
 )
 
 // Writer 用于向客户端发送 Server-Sent Events（SSE）数据流。

@@ -3,7 +3,7 @@ package di
 import (
 	"github.com/google/wire"
 
-	"github.com/dysodeng/app/internal/di/modules"
+	"github.com/goairix/app/internal/di/modules"
 )
 
 // ModulesSet 所有业务模块的聚合Wire Set

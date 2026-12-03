@@ -6,10 +6,10 @@ import (
 	"github.com/pkg/errors"
 	"gorm.io/gorm"
 
-	"github.com/dysodeng/app/internal/domain/file/model"
-	"github.com/dysodeng/app/internal/domain/file/repository"
-	"github.com/dysodeng/app/internal/infrastructure/persistence/entity/file"
-	"github.com/dysodeng/app/internal/infrastructure/persistence/transactions"
+	"github.com/goairix/app/internal/domain/file/model"
+	"github.com/goairix/app/internal/domain/file/repository"
+	"github.com/goairix/app/internal/infrastructure/persistence/entity/file"
+	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
 )
 
 type uploaderRepository struct {

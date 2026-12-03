@@ -1,10 +1,10 @@
 package telemetry
 
 import (
-	"github.com/dysodeng/app/internal/infrastructure/config"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/log"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/metrics"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/trace"
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/log"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/metrics"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
 
 type Monitor struct{}

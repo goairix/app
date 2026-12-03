@@ -14,12 +14,12 @@ import (
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/helper"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
-	telemetryMetrics "github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/metrics"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/trace"
-	GRPC "github.com/dysodeng/app/internal/interfaces/grpc"
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/pkg/helper"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	telemetryMetrics "github.com/goairix/app/internal/infrastructure/pkg/telemetry/metrics"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
+	GRPC "github.com/goairix/app/internal/interfaces/grpc"
 )
 
 // Server gRPC服务

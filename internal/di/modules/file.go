@@ -3,12 +3,12 @@ package modules
 import (
 	"github.com/google/wire"
 
-	fileDecorator "github.com/dysodeng/app/internal/application/file/decorator"
-	"github.com/dysodeng/app/internal/application/file/event/handler"
-	fileApplicationService "github.com/dysodeng/app/internal/application/file/service"
-	fileRepository "github.com/dysodeng/app/internal/infrastructure/persistence/repository/file"
-	fileGRPCService "github.com/dysodeng/app/internal/interfaces/grpc/service"
-	"github.com/dysodeng/app/internal/interfaces/http/handler/file"
+	fileDecorator "github.com/goairix/app/internal/application/file/decorator"
+	"github.com/goairix/app/internal/application/file/event/handler"
+	fileApplicationService "github.com/goairix/app/internal/application/file/service"
+	fileRepository "github.com/goairix/app/internal/infrastructure/persistence/repository/file"
+	fileGRPCService "github.com/goairix/app/internal/interfaces/grpc/service"
+	"github.com/goairix/app/internal/interfaces/http/handler/file"
 )
 
 // FileModuleSet 文件模块依赖注入聚合

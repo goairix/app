@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
-	"github.com/dysodeng/app/internal/infrastructure/persistence/cache/contracts"
-	"github.com/dysodeng/app/internal/infrastructure/persistence/cache/serializer"
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/contracts"
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/serializer"
 )
 
 // TypedCache 基于泛型的强类型缓存，支持标签失效与单航班防击穿

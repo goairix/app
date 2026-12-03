@@ -7,7 +7,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/config"
 )
 
 // Server 容器环境健康检查服务

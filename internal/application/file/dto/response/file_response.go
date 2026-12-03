@@ -5,7 +5,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/dysodeng/app/internal/domain/file/model"
+	"github.com/goairix/app/internal/domain/file/model"
 )
 
 // FileResponse 文件响应

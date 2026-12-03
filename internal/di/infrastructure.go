@@ -3,11 +3,11 @@ package di
 import (
 	"github.com/google/wire"
 
-	"github.com/dysodeng/app/internal/di/event"
-	"github.com/dysodeng/app/internal/di/provider"
-	"github.com/dysodeng/app/internal/interfaces/grpc"
-	"github.com/dysodeng/app/internal/interfaces/http"
-	"github.com/dysodeng/app/internal/interfaces/websocket"
+	"github.com/goairix/app/internal/di/event"
+	"github.com/goairix/app/internal/di/provider"
+	"github.com/goairix/app/internal/interfaces/grpc"
+	"github.com/goairix/app/internal/interfaces/http"
+	"github.com/goairix/app/internal/interfaces/websocket"
 )
 
 // InfrastructureSet 基础设施

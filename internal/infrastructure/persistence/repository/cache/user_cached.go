@@ -6,16 +6,16 @@ import (
 
 	"github.com/google/uuid"
 
-	sharedVO "github.com/dysodeng/app/internal/domain/shared/valueobject"
-	"github.com/dysodeng/app/internal/domain/user/model"
-	userDomainRepo "github.com/dysodeng/app/internal/domain/user/repository"
-	"github.com/dysodeng/app/internal/domain/user/valueobject"
-	"github.com/dysodeng/app/internal/infrastructure/config"
-	persistCache "github.com/dysodeng/app/internal/infrastructure/persistence/cache"
-	userRepository "github.com/dysodeng/app/internal/infrastructure/persistence/repository/user"
-	"github.com/dysodeng/app/internal/infrastructure/persistence/transactions"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
-	sharedModel "github.com/dysodeng/app/internal/infrastructure/pkg/model"
+	sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
+	"github.com/goairix/app/internal/domain/user/model"
+	userDomainRepo "github.com/goairix/app/internal/domain/user/repository"
+	"github.com/goairix/app/internal/domain/user/valueobject"
+	"github.com/goairix/app/internal/infrastructure/config"
+	persistCache "github.com/goairix/app/internal/infrastructure/persistence/cache"
+	userRepository "github.com/goairix/app/internal/infrastructure/persistence/repository/user"
+	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	sharedModel "github.com/goairix/app/internal/infrastructure/pkg/model"
 )
 
 // 缓存DTO，避免领域值对象的私有字段导致JSON不完整

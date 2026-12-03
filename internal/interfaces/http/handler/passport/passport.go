@@ -5,12 +5,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/dysodeng/app/internal/application/passport/dto/command"
-	"github.com/dysodeng/app/internal/application/passport/service"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/trace"
-	"github.com/dysodeng/app/internal/interfaces/http/dto/request/passport"
-	"github.com/dysodeng/app/internal/interfaces/http/dto/response/api"
-	"github.com/dysodeng/app/internal/interfaces/http/validator"
+	"github.com/goairix/app/internal/application/passport/dto/command"
+	"github.com/goairix/app/internal/application/passport/service"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
+	"github.com/goairix/app/internal/interfaces/http/dto/request/passport"
+	"github.com/goairix/app/internal/interfaces/http/dto/response/api"
+	"github.com/goairix/app/internal/interfaces/http/validator"
 )
 
 // Handler 认证

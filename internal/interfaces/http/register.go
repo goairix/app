@@ -1,8 +1,8 @@
 package http
 
 import (
-	"github.com/dysodeng/app/internal/interfaces/http/handler/file"
-	"github.com/dysodeng/app/internal/interfaces/http/handler/passport"
+	"github.com/goairix/app/internal/interfaces/http/handler/file"
+	"github.com/goairix/app/internal/interfaces/http/handler/passport"
 )
 
 // HandlerRegistry 控制器注册表

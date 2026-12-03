@@ -4,7 +4,7 @@ package v1;
 
 import "proto/common/v1/code.proto";
 
-option go_package = "github.com/dysodeng/app/api/proto/common/v1";
+option go_package = "github.com/goairix/app/api/proto/common/v1";
 
 message MetadataRequest {}
 

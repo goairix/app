@@ -1,9 +1,9 @@
 package decorator
 
 import (
-	filePort "github.com/dysodeng/app/internal/domain/file/port"
-	fileRepo "github.com/dysodeng/app/internal/domain/file/repository"
-	fileDomainSvc "github.com/dysodeng/app/internal/domain/file/service"
+	filePort "github.com/goairix/app/internal/domain/file/port"
+	fileRepo "github.com/goairix/app/internal/domain/file/repository"
+	fileDomainSvc "github.com/goairix/app/internal/domain/file/service"
 )
 
 // NewFileDomainServiceWithTracing 文件领域服务链路追踪装饰器

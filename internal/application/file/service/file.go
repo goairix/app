@@ -5,11 +5,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/dysodeng/app/internal/application/file/dto/response"
-	"github.com/dysodeng/app/internal/domain/file/service"
-	"github.com/dysodeng/app/internal/domain/shared/errors"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/trace"
+	"github.com/goairix/app/internal/application/file/dto/response"
+	"github.com/goairix/app/internal/domain/file/service"
+	"github.com/goairix/app/internal/domain/shared/errors"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
 
 // FileApplicationService 文件应用服务

@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/token"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/pkg/token"
 )
 
 type Authenticator interface {

@@ -9,11 +9,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
-	httpInterfaces "github.com/dysodeng/app/internal/interfaces/http"
-	"github.com/dysodeng/app/internal/interfaces/http/middleware"
-	"github.com/dysodeng/app/internal/interfaces/http/router"
-	"github.com/dysodeng/app/internal/interfaces/http/validator"
+	"github.com/goairix/app/internal/infrastructure/config"
+	httpInterfaces "github.com/goairix/app/internal/interfaces/http"
+	"github.com/goairix/app/internal/interfaces/http/middleware"
+	"github.com/goairix/app/internal/interfaces/http/router"
+	"github.com/goairix/app/internal/interfaces/http/validator"
 )
 
 // Server HTTP服务

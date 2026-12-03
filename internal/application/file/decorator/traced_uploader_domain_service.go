@@ -4,9 +4,9 @@ import (
 	"context"
 	"mime/multipart"
 
-	fileModel "github.com/dysodeng/app/internal/domain/file/model"
-	fileDomainSvc "github.com/dysodeng/app/internal/domain/file/service"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/trace"
+	fileModel "github.com/goairix/app/internal/domain/file/model"
+	fileDomainSvc "github.com/goairix/app/internal/domain/file/service"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
 
 type TracedUploaderDomainService struct {

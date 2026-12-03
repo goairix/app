@@ -76,7 +76,7 @@ linters-settings:
     check-shadowing: true
   goimports:
     # 本地包前缀
-    local-prefixes: github.com/dysodeng/app
+    local-prefixes: github.com/goairix/app
   revive:
     # 规则配置
     rules:

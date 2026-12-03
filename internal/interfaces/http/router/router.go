@@ -3,7 +3,7 @@ package router
 import (
 	"github.com/gin-gonic/gin"
 
-	"github.com/dysodeng/app/internal/interfaces/http"
+	"github.com/goairix/app/internal/interfaces/http"
 )
 
 // RegisterRouter 注册路由

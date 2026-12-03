@@ -1,6 +1,6 @@
 package resource
 
-import "github.com/dysodeng/app/internal/infrastructure/config"
+import "github.com/goairix/app/internal/infrastructure/config"
 
 func ServiceName() string {
 	return serviceName(config.Current())

@@ -13,11 +13,11 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/dysodeng/app/internal/domain/file/errors"
-	"github.com/dysodeng/app/internal/domain/file/model"
-	filePort "github.com/dysodeng/app/internal/domain/file/port"
-	"github.com/dysodeng/app/internal/domain/file/repository"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/helper"
+	"github.com/goairix/app/internal/domain/file/errors"
+	"github.com/goairix/app/internal/domain/file/model"
+	filePort "github.com/goairix/app/internal/domain/file/port"
+	"github.com/goairix/app/internal/domain/file/repository"
+	"github.com/goairix/app/internal/infrastructure/pkg/helper"
 )
 
 // UploaderDomainService 文件上传领域服务

@@ -1,8 +1,8 @@
 package model
 
 import (
-	sharedVO "github.com/dysodeng/app/internal/domain/shared/valueobject"
-	sharedModel "github.com/dysodeng/app/internal/infrastructure/pkg/model"
+	sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
+	sharedModel "github.com/goairix/app/internal/infrastructure/pkg/model"
 )
 
 type Admin struct {

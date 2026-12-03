@@ -11,10 +11,10 @@ import (
 	nls "github.com/aliyun/alibabacloud-nls-go-sdk"
 	"github.com/pkg/errors"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/storage"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/third_party/tts/driver"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/third_party/tts/driver/helper"
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/pkg/storage"
+	"github.com/goairix/app/internal/infrastructure/pkg/third_party/tts/driver"
+	"github.com/goairix/app/internal/infrastructure/pkg/third_party/tts/driver/helper"
 )
 
 // TTS 文字转语音

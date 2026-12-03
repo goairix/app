@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/config"
 	mqv2 "github.com/goairix/mq/v2"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/redis/go-redis/v9"

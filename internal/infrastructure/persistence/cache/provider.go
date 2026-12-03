@@ -3,8 +3,8 @@ package cache
 import (
 	"time"
 
-	"github.com/dysodeng/app/internal/infrastructure/persistence/cache/contracts"
-	"github.com/dysodeng/app/internal/infrastructure/persistence/cache/driver"
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/contracts"
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/driver"
 )
 
 // NewCacheDriver 创建缓存驱动

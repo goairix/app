@@ -3,9 +3,9 @@ package event
 import (
 	"context"
 
-	diEvent "github.com/dysodeng/app/internal/di/event"
-	"github.com/dysodeng/app/internal/infrastructure/config"
-	"github.com/dysodeng/app/internal/infrastructure/event"
+	diEvent "github.com/goairix/app/internal/di/event"
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/event"
 )
 
 // Server 事件消费者服务

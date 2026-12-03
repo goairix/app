@@ -6,8 +6,8 @@ import (
 	"encoding/base64"
 	"strings"
 
-	"github.com/dysodeng/app/internal/infrastructure/pkg/crypto/aes"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/helper"
+	"github.com/goairix/app/internal/infrastructure/pkg/crypto/aes"
+	"github.com/goairix/app/internal/infrastructure/pkg/helper"
 )
 
 // Crypto 加密字段

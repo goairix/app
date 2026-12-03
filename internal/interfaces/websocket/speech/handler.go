@@ -8,10 +8,10 @@ import (
 
 	"github.com/bytedance/sonic"
 
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/trace"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/websocket"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/websocket/message"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
+	"github.com/goairix/app/internal/infrastructure/pkg/websocket"
+	"github.com/goairix/app/internal/infrastructure/pkg/websocket/message"
 )
 
 // SessionManager 全局会话管理器

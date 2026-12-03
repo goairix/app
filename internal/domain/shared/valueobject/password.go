@@ -4,8 +4,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/dysodeng/app/internal/domain/shared/errors"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/helper"
+	"github.com/goairix/app/internal/domain/shared/errors"
+	"github.com/goairix/app/internal/infrastructure/pkg/helper"
 )
 
 const (

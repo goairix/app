@@ -3,9 +3,9 @@ package shared
 import (
 	"context"
 
-	domainEvent "github.com/dysodeng/app/internal/domain/shared/event"
-	domainPort "github.com/dysodeng/app/internal/domain/shared/port"
-	infraEvent "github.com/dysodeng/app/internal/infrastructure/event"
+	domainEvent "github.com/goairix/app/internal/domain/shared/event"
+	domainPort "github.com/goairix/app/internal/domain/shared/port"
+	infraEvent "github.com/goairix/app/internal/infrastructure/event"
 )
 
 // EventPublisherAdapter 事件发布器适配器

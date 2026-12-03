@@ -1,6 +1,6 @@
 package port
 
-import "github.com/dysodeng/app/internal/domain/file/valueobject"
+import "github.com/goairix/app/internal/domain/file/valueobject"
 
 // FilePolicy 文件上传策略端口
 type FilePolicy interface {

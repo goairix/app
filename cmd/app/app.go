@@ -8,9 +8,9 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dysodeng/app/internal/di"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
-	"github.com/dysodeng/app/internal/infrastructure/server"
+	"github.com/goairix/app/internal/di"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/server"
 )
 
 type app struct {

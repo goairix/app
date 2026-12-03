@@ -1,7 +1,7 @@
 package model
 
 import (
-	"github.com/dysodeng/app/internal/domain/passport/valueobject"
+	"github.com/goairix/app/internal/domain/passport/valueobject"
 	"github.com/google/uuid"
 )
 

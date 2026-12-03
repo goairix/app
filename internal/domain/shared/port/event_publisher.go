@@ -3,7 +3,7 @@ package port
 import (
 	"context"
 
-	domainEvent "github.com/dysodeng/app/internal/domain/shared/event"
+	domainEvent "github.com/goairix/app/internal/domain/shared/event"
 )
 
 // EventPublisher 事件发布端口

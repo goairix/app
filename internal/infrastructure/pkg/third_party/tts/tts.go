@@ -3,8 +3,8 @@ package tts
 import (
 	"github.com/pkg/errors"
 
-	"github.com/dysodeng/app/internal/infrastructure/pkg/third_party/tts/driver"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/third_party/tts/driver/aliyun"
+	"github.com/goairix/app/internal/infrastructure/pkg/third_party/tts/driver"
+	"github.com/goairix/app/internal/infrastructure/pkg/third_party/tts/driver/aliyun"
 )
 
 // CreateTextToSpeech 创建文字转语音服务

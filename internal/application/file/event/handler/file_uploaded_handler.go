@@ -3,9 +3,9 @@ package handler
 import (
 	"context"
 
-	fileEvent "github.com/dysodeng/app/internal/domain/file/event"
-	"github.com/dysodeng/app/internal/infrastructure/event"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
+	fileEvent "github.com/goairix/app/internal/domain/file/event"
+	"github.com/goairix/app/internal/infrastructure/event"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
 )
 
 // FileUploadedHandler 文件上传事件处理器

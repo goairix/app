@@ -6,7 +6,7 @@ import (
 
 	"github.com/mozillazg/go-pinyin"
 
-	"github.com/dysodeng/app/internal/domain/file/errors"
+	"github.com/goairix/app/internal/domain/file/errors"
 )
 
 // MediaType 文件媒体类型

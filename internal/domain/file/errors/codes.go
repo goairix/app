@@ -1,7 +1,7 @@
 package errors
 
 import (
-	domainErrors "github.com/dysodeng/app/internal/domain/shared/errors"
+	domainErrors "github.com/goairix/app/internal/domain/shared/errors"
 )
 
 // 文件领域错误码

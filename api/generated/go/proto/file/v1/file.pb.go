@@ -11,7 +11,7 @@ import (
 	sync "sync"
 	unsafe "unsafe"
 
-	v1 "github.com/dysodeng/app/api/generated/go/proto/common/v1"
+	v1 "github.com/goairix/app/api/generated/go/proto/common/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
 )
@@ -580,8 +580,8 @@ const file_proto_file_v1_file_proto_rawDesc = "" +
 	"\bMetadata\x12\x13.v1.MetadataRequest\x1a\x14.v1.MetadataResponse\x125\n" +
 	"\bFileInfo\x12\x13.v1.FileInfoRequest\x1a\x14.v1.FileInfoResponse\x12D\n" +
 	"\rFileReference\x12\x18.v1.FileReferenceRequest\x1a\x19.v1.FileReferenceResponse\x12V\n" +
-	"\x13RevokeFileReference\x12\x1e.v1.RevokeFileReferenceRequest\x1a\x1f.v1.RevokeFileReferenceResponseBs\n" +
-	"\x06com.v1B\tFileProtoP\x01Z6github.com/dysodeng/app/api/generated/go/proto/file/v1\xa2\x02\x03VXX\xaa\x02\x02V1\xca\x02\x02V1\xe2\x02\x0eV1\\GPBMetadata\xea\x02\x02V1b\x06proto3"
+	"\x13RevokeFileReference\x12\x1e.v1.RevokeFileReferenceRequest\x1a\x1f.v1.RevokeFileReferenceResponseBr\n" +
+	"\x06com.v1B\tFileProtoP\x01Z5github.com/goairix/app/api/generated/go/proto/file/v1\xa2\x02\x03VXX\xaa\x02\x02V1\xca\x02\x02V1\xe2\x02\x0eV1\\GPBMetadata\xea\x02\x02V1b\x06proto3"
 
 var (
 	file_proto_file_v1_file_proto_rawDescOnce sync.Once

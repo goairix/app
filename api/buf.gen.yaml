@@ -2,7 +2,7 @@ version: v1
 managed:
   enabled: true
   go_package_prefix:
-    default: github.com/dysodeng/app/api/generated/go
+    default: github.com/goairix/app/api/generated/go
 
 plugins:
   # Go protobuf生成

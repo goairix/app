@@ -3,7 +3,7 @@ package valueobject
 import (
 	"regexp"
 
-	"github.com/dysodeng/app/internal/domain/shared/errors"
+	"github.com/goairix/app/internal/domain/shared/errors"
 )
 
 // Username 用户名值对象

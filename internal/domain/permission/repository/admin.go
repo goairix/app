@@ -3,8 +3,8 @@ package repository
 import (
 	"context"
 
-	"github.com/dysodeng/app/internal/domain/permission/model"
-	sharedVO "github.com/dysodeng/app/internal/domain/shared/valueobject"
+	"github.com/goairix/app/internal/domain/permission/model"
+	sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
 )
 
 // AdminRepository 管理员仓储

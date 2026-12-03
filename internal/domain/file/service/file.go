@@ -5,10 +5,10 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/dysodeng/app/internal/domain/file/errors"
-	"github.com/dysodeng/app/internal/domain/file/model"
-	"github.com/dysodeng/app/internal/domain/file/repository"
-	"github.com/dysodeng/app/internal/domain/file/valueobject"
+	"github.com/goairix/app/internal/domain/file/errors"
+	"github.com/goairix/app/internal/domain/file/model"
+	"github.com/goairix/app/internal/domain/file/repository"
+	"github.com/goairix/app/internal/domain/file/valueobject"
 )
 
 // FileDomainService 文件管理领域服务

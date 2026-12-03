@@ -6,9 +6,9 @@ import (
 
 	"github.com/dysodeng/fs"
 
-	domainModel "github.com/dysodeng/app/internal/domain/file/model"
-	domainPort "github.com/dysodeng/app/internal/domain/file/port"
-	infraStorage "github.com/dysodeng/app/internal/infrastructure/pkg/storage"
+	domainModel "github.com/goairix/app/internal/domain/file/model"
+	domainPort "github.com/goairix/app/internal/domain/file/port"
+	infraStorage "github.com/goairix/app/internal/infrastructure/pkg/storage"
 )
 
 // StorageAdapter 文件存储端口适配器

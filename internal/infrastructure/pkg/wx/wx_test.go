@@ -3,7 +3,7 @@ package wx
 import (
 	"testing"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/config"
 )
 
 func TestMiniProgramRetriesAfterFailureAndRefreshesChangedConfig(t *testing.T) {

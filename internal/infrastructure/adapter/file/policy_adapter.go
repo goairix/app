@@ -1,9 +1,9 @@
 package file
 
 import (
-	domainPort "github.com/dysodeng/app/internal/domain/file/port"
-	"github.com/dysodeng/app/internal/domain/file/valueobject"
-	infraConfig "github.com/dysodeng/app/internal/infrastructure/config"
+	domainPort "github.com/goairix/app/internal/domain/file/port"
+	"github.com/goairix/app/internal/domain/file/valueobject"
+	infraConfig "github.com/goairix/app/internal/infrastructure/config"
 )
 
 // PolicyAdapter 文件上传策略端口适配器

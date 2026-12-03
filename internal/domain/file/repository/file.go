@@ -6,8 +6,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/dysodeng/app/internal/domain/file/model"
-	"github.com/dysodeng/app/internal/domain/file/valueobject"
+	"github.com/goairix/app/internal/domain/file/model"
+	"github.com/goairix/app/internal/domain/file/valueobject"
 )
 
 // FileQuery 文件查询参数

@@ -7,14 +7,14 @@ import (
 	"github.com/pkg/errors"
 	"gorm.io/gorm"
 
-	sharedVO "github.com/dysodeng/app/internal/domain/shared/valueobject"
-	"github.com/dysodeng/app/internal/domain/user/model"
-	"github.com/dysodeng/app/internal/domain/user/repository"
-	"github.com/dysodeng/app/internal/domain/user/valueobject"
-	"github.com/dysodeng/app/internal/infrastructure/persistence/entity/user"
-	"github.com/dysodeng/app/internal/infrastructure/persistence/transactions"
-	sharedModel "github.com/dysodeng/app/internal/infrastructure/pkg/model"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/trace"
+	sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
+	"github.com/goairix/app/internal/domain/user/model"
+	"github.com/goairix/app/internal/domain/user/repository"
+	"github.com/goairix/app/internal/domain/user/valueobject"
+	"github.com/goairix/app/internal/infrastructure/persistence/entity/user"
+	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
+	sharedModel "github.com/goairix/app/internal/infrastructure/pkg/model"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
 
 type userRepository struct {

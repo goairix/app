@@ -6,10 +6,10 @@ import (
 
 	"github.com/bytedance/sonic"
 
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/trace"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/websocket"
-	"github.com/dysodeng/app/internal/interfaces/websocket/speech"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
+	"github.com/goairix/app/internal/infrastructure/pkg/websocket"
+	"github.com/goairix/app/internal/interfaces/websocket/speech"
 )
 
 // MessageBody WebSocket消息体基础结构

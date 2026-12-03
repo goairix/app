@@ -5,18 +5,18 @@ import (
 
 	"go.uber.org/zap"
 
-	diEvent "github.com/dysodeng/app/internal/di/event"
-	"github.com/dysodeng/app/internal/infrastructure/config"
-	"github.com/dysodeng/app/internal/infrastructure/event"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/mq"
-	eventServer "github.com/dysodeng/app/internal/infrastructure/server/event"
-	"github.com/dysodeng/app/internal/infrastructure/server/grpc"
-	"github.com/dysodeng/app/internal/infrastructure/server/health"
-	"github.com/dysodeng/app/internal/infrastructure/server/http"
-	"github.com/dysodeng/app/internal/infrastructure/server/websocket"
-	GRPC "github.com/dysodeng/app/internal/interfaces/grpc"
-	HTTP "github.com/dysodeng/app/internal/interfaces/http"
-	webSocket "github.com/dysodeng/app/internal/interfaces/websocket"
+	diEvent "github.com/goairix/app/internal/di/event"
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/event"
+	"github.com/goairix/app/internal/infrastructure/pkg/mq"
+	eventServer "github.com/goairix/app/internal/infrastructure/server/event"
+	"github.com/goairix/app/internal/infrastructure/server/grpc"
+	"github.com/goairix/app/internal/infrastructure/server/health"
+	"github.com/goairix/app/internal/infrastructure/server/http"
+	"github.com/goairix/app/internal/infrastructure/server/websocket"
+	GRPC "github.com/goairix/app/internal/interfaces/grpc"
+	HTTP "github.com/goairix/app/internal/interfaces/http"
+	webSocket "github.com/goairix/app/internal/interfaces/websocket"
 )
 
 // ProvideHTTPServer 提供HTTP服务器

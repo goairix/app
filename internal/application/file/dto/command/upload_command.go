@@ -1,6 +1,6 @@
 package command
 
-import "github.com/dysodeng/app/internal/domain/file/model"
+import "github.com/goairix/app/internal/domain/file/model"
 
 type Part struct {
 	PartNumber int    `json:"part_number"`

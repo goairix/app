@@ -1,7 +1,7 @@
 package event
 
 import (
-	"github.com/dysodeng/app/internal/application/file/event/handler"
+	"github.com/goairix/app/internal/application/file/event/handler"
 )
 
 // HandlerRegistry 事件处理器注册表

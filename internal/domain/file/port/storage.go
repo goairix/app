@@ -4,7 +4,7 @@ import (
 	"context"
 	"io"
 
-	"github.com/dysodeng/app/internal/domain/file/model"
+	"github.com/goairix/app/internal/domain/file/model"
 )
 
 // FileStorage 文件存储端口

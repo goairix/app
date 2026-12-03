@@ -3,12 +3,12 @@ package service
 import (
 	"context"
 
-	"github.com/dysodeng/app/internal/domain/permission/model"
-	"github.com/dysodeng/app/internal/domain/permission/repository"
-	sharedErrors "github.com/dysodeng/app/internal/domain/shared/errors"
-	sharedVO "github.com/dysodeng/app/internal/domain/shared/valueobject"
-	sharedModel "github.com/dysodeng/app/internal/infrastructure/pkg/model"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/trace"
+	"github.com/goairix/app/internal/domain/permission/model"
+	"github.com/goairix/app/internal/domain/permission/repository"
+	sharedErrors "github.com/goairix/app/internal/domain/shared/errors"
+	sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
+	sharedModel "github.com/goairix/app/internal/infrastructure/pkg/model"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
 
 // PermissionDomainService 管理权限领域服务

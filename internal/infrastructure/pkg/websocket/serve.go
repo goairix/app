@@ -9,10 +9,10 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/pkg/errors"
 
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/resource"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/trace"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/websocket/message"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/resource"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
+	"github.com/goairix/app/internal/infrastructure/pkg/websocket/message"
 )
 
 var upgrader = websocket.Upgrader{

@@ -3,7 +3,7 @@ package serializer
 import (
 	"github.com/vmihailenco/msgpack/v5"
 
-	"github.com/dysodeng/app/internal/infrastructure/persistence/cache/contracts"
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/contracts"
 )
 
 type msgpackSerializer[T any] struct{}

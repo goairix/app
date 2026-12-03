@@ -6,16 +6,16 @@ import (
 
 	"go.uber.org/zap"
 
-	"github.com/dysodeng/app/internal/infrastructure/config"
-	"github.com/dysodeng/app/internal/infrastructure/event"
-	"github.com/dysodeng/app/internal/infrastructure/migration"
-	"github.com/dysodeng/app/internal/infrastructure/persistence/transactions"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/db"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/mq"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/redis"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/storage"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry"
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/event"
+	"github.com/goairix/app/internal/infrastructure/migration"
+	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
+	"github.com/goairix/app/internal/infrastructure/pkg/db"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/pkg/mq"
+	"github.com/goairix/app/internal/infrastructure/pkg/redis"
+	"github.com/goairix/app/internal/infrastructure/pkg/storage"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry"
 )
 
 // ProvideConfig 提供配置

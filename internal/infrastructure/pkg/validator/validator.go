@@ -6,7 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dysodeng/app/internal/infrastructure/pkg/validator/idcard"
+	"github.com/goairix/app/internal/infrastructure/pkg/validator/idcard"
 )
 
 // IsMobile 判断是否为手机号

@@ -4,9 +4,9 @@ import (
 	"github.com/go-gormigrate/gormigrate/v2"
 	"gorm.io/gorm"
 
-	"github.com/dysodeng/app/internal/infrastructure/persistence/entity/file"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/db"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/model"
+	"github.com/goairix/app/internal/infrastructure/persistence/entity/file"
+	"github.com/goairix/app/internal/infrastructure/pkg/db"
+	"github.com/goairix/app/internal/infrastructure/pkg/model"
 )
 
 var fileMigrations = []*gormigrate.Migration{

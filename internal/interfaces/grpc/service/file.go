@@ -8,10 +8,10 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
-	commonV1 "github.com/dysodeng/app/api/generated/go/proto/common/v1"
-	v1 "github.com/dysodeng/app/api/generated/go/proto/file/v1"
-	fileApplicationService "github.com/dysodeng/app/internal/application/file/service"
-	"github.com/dysodeng/app/internal/infrastructure/config"
+	commonV1 "github.com/goairix/app/api/generated/go/proto/common/v1"
+	v1 "github.com/goairix/app/api/generated/go/proto/file/v1"
+	fileApplicationService "github.com/goairix/app/internal/application/file/service"
+	"github.com/goairix/app/internal/infrastructure/config"
 )
 
 type FileService struct {

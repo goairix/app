@@ -6,12 +6,12 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"github.com/dysodeng/app/internal/application/file/service"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/logger"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/telemetry/trace"
-	fileReq "github.com/dysodeng/app/internal/interfaces/http/dto/request/file"
-	"github.com/dysodeng/app/internal/interfaces/http/dto/response/api"
-	"github.com/dysodeng/app/internal/interfaces/http/validator"
+	"github.com/goairix/app/internal/application/file/service"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
+	fileReq "github.com/goairix/app/internal/interfaces/http/dto/request/file"
+	"github.com/goairix/app/internal/interfaces/http/dto/response/api"
+	"github.com/goairix/app/internal/interfaces/http/validator"
 )
 
 // UploaderHandler 文件上传

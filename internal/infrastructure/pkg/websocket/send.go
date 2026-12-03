@@ -5,7 +5,7 @@ import (
 
 	"github.com/pkg/errors"
 
-	"github.com/dysodeng/app/internal/infrastructure/pkg/websocket/message"
+	"github.com/goairix/app/internal/infrastructure/pkg/websocket/message"
 )
 
 // SendMessage 服务端向客户端发送消息

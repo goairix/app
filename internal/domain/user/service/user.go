@@ -5,11 +5,11 @@ import (
 
 	"github.com/google/uuid"
 
-	sharedVO "github.com/dysodeng/app/internal/domain/shared/valueobject"
-	"github.com/dysodeng/app/internal/domain/user/errors"
-	"github.com/dysodeng/app/internal/domain/user/model"
-	"github.com/dysodeng/app/internal/domain/user/repository"
-	"github.com/dysodeng/app/internal/domain/user/valueobject"
+	sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
+	"github.com/goairix/app/internal/domain/user/errors"
+	"github.com/goairix/app/internal/domain/user/model"
+	"github.com/goairix/app/internal/domain/user/repository"
+	"github.com/goairix/app/internal/domain/user/valueobject"
 )
 
 type UserDomainService interface {

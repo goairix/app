@@ -1,4 +1,4 @@
-module github.com/dysodeng/app
+module github.com/goairix/app
 
 go 1.25.0
 

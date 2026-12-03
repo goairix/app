@@ -1,6 +1,6 @@
 package response
 
-import "github.com/dysodeng/app/internal/domain/file/model"
+import "github.com/goairix/app/internal/domain/file/model"
 
 type InitMultipartUploadResponse struct {
 	UploadId string `json:"upload_id"`

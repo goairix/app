@@ -4,9 +4,9 @@ import (
 	"github.com/go-gormigrate/gormigrate/v2"
 	"gorm.io/gorm"
 
-	"github.com/dysodeng/app/internal/infrastructure/persistence/entity/permission"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/db"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/model"
+	"github.com/goairix/app/internal/infrastructure/persistence/entity/permission"
+	"github.com/goairix/app/internal/infrastructure/pkg/db"
+	"github.com/goairix/app/internal/infrastructure/pkg/model"
 )
 
 var permissionMigrations = []*gormigrate.Migration{

@@ -3,9 +3,9 @@ package grpc
 import (
 	"github.com/dysodeng/rpc"
 
-	v1 "github.com/dysodeng/app/api/generated/go/proto/file/v1"
-	"github.com/dysodeng/app/internal/infrastructure/pkg/errors"
-	"github.com/dysodeng/app/internal/interfaces/grpc/service"
+	v1 "github.com/goairix/app/api/generated/go/proto/file/v1"
+	"github.com/goairix/app/internal/infrastructure/pkg/errors"
+	"github.com/goairix/app/internal/interfaces/grpc/service"
 )
 
 // ServiceRegistry grpc服务注册表

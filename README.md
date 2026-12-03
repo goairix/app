@@ -1,9 +1,9 @@
 # Go App Service 项目模板
 
-[![Go Reference](https://pkg.go.dev/badge/github.com/dysodeng/app.svg)](https://pkg.go.dev/github.com/dysodeng/app)
-[![Go Report Card](https://goreportcard.com/badge/github.com/dysodeng/app)](https://goreportcard.com/report/github.com/dysodeng/app)
-[![License](https://img.shields.io/github/license/dysodeng/app.svg)](https://github.com/dysodeng/app/blob/main/LICENSE)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/dysodeng/app)
+[![Go Reference](https://pkg.go.dev/badge/github.com/goairix/app.svg)](https://pkg.go.dev/github.com/goairix/app)
+[![Go Report Card](https://goreportcard.com/badge/github.com/goairix/app)](https://goreportcard.com/report/github.com/goairix/app)
+[![License](https://img.shields.io/github/license/goairix/app.svg)](https://github.com/goairix/app/blob/main/LICENSE)
+[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/goairix/app)
 
 一个基于 Go 语言的现代化微服务项目模板，采用领域驱动设计（DDD）架构，集成了常用的中间件和工具，可快速启动新的服务项目。
 
@@ -94,7 +94,7 @@
 
 1. **克隆项目**
 ```bash
-git clone https://github.com/dysodeng/app.git
+git clone https://github.com/goairix/app.git
 cd app
 ```
 

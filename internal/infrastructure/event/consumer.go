@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/bytedance/sonic"
-	appmq "github.com/dysodeng/app/internal/infrastructure/pkg/mq"
+	appmq "github.com/goairix/app/internal/infrastructure/pkg/mq"
 	mqv2 "github.com/goairix/mq/v2"
 	"go.uber.org/zap"
 )
