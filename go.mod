@@ -13,8 +13,8 @@ require (
 	github.com/go-playground/locales v0.14.1
 	github.com/go-playground/universal-translator v0.18.1
 	github.com/go-playground/validator/v10 v10.28.0
-	github.com/goairix/config v0.0.0-20261203095738-638ba88af7dd
-	github.com/goairix/config/source/etcd v0.0.0-20261203100018-b92a6c1ec0a8
+	github.com/goairix/config v0.1.0
+	github.com/goairix/config/source/etcd v0.1.0
 	github.com/goairix/mq/adapters/memory/v2 v2.0.0
 	github.com/goairix/mq/adapters/rabbitmq/v2 v2.0.0
 	github.com/goairix/mq/adapters/redis/v2 v2.0.0
