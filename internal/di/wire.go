@@ -6,11 +6,12 @@ package di
 import (
 	"context"
 
+	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/google/wire"
 )
 
-// InitApp 初始化应用程序
-func InitApp(ctx context.Context) (*App, error) {
+// initApp wires providers after the initial configuration has been loaded.
+func initApp(ctx context.Context, loadResult *config.LoadResult) (*App, error) {
 	panic(wire.Build(
 		InfrastructureSet, // 基础设施
 		ModulesSet,        // 业务模块

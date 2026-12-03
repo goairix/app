@@ -15,6 +15,7 @@ import (
 	"github.com/goairix/app/internal/di/event"
 	"github.com/goairix/app/internal/di/provider"
 	"github.com/goairix/app/internal/domain/user/service"
+	config2 "github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/cache"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/file"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/permission"
@@ -24,38 +25,35 @@ import (
 	file2 "github.com/goairix/app/internal/interfaces/http/handler/file"
 	"github.com/goairix/app/internal/interfaces/http/handler/passport"
 	"github.com/goairix/app/internal/interfaces/websocket"
+	"github.com/goairix/config"
 )
 
 // Injectors from wire.go:
 
-// InitApp 初始化应用程序
-func InitApp(ctx context.Context) (*App, error) {
-	loadResult, err := provider.ProvideConfig()
+// initApp wires providers after the initial configuration has been loaded.
+func initApp(ctx context.Context, loadResult *config.Result[config2.Config]) (*App, error) {
+	configConfig := provider.ProvideConfigValue(loadResult)
+	monitor, err := provider.ProvideMonitor(configConfig)
 	if err != nil {
 		return nil, err
 	}
-	config := provider.ProvideConfigValue(loadResult)
-	monitor, err := provider.ProvideMonitor(config)
+	logger, err := provider.ProvideLogger(ctx, configConfig)
 	if err != nil {
 		return nil, err
 	}
-	logger, err := provider.ProvideLogger(ctx, config)
+	transactionManager, err := provider.ProvideDB(ctx, configConfig)
 	if err != nil {
 		return nil, err
 	}
-	transactionManager, err := provider.ProvideDB(ctx, config)
+	client, err := provider.ProvideRedis(configConfig)
 	if err != nil {
 		return nil, err
 	}
-	client, err := provider.ProvideRedis(config)
+	mqClient, err := provider.ProvideMessageQueue(configConfig, monitor)
 	if err != nil {
 		return nil, err
 	}
-	mqClient, err := provider.ProvideMessageQueue(config, monitor)
-	if err != nil {
-		return nil, err
-	}
-	storage, err := provider.ProvideStorage(config)
+	storage, err := provider.ProvideStorage(configConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +65,7 @@ func InitApp(ctx context.Context) (*App, error) {
 	fileRepository := file.NewFileRepository(transactionManager)
 	uploaderRepository := file.NewUploaderRepository(transactionManager)
 	fileStorage := provider.ProvideFileStoragePort(storage)
-	filePolicy := provider.ProvideFilePolicyPort(config)
+	filePolicy := provider.ProvideFilePolicyPort(configConfig)
 	uploaderDomainService := decorator.NewUploaderDomainServiceWithTracing(fileRepository, uploaderRepository, fileStorage, filePolicy)
 	bus := provider.ProvideEventBus(mqClient)
 	eventPublisher := provider.ProvideEventPublisherPort(bus)
@@ -84,12 +82,12 @@ func InitApp(ctx context.Context) (*App, error) {
 	fileApplicationService := service3.NewFileApplicationService(fileDomainService)
 	fileService := service4.NewFileService(fileApplicationService)
 	serviceRegistry := grpc.NewServiceRegistry(fileService)
-	server := provider.ProvideHTTPServer(config, handlerRegistry)
-	grpcServer := provider.ProvideGRPCServer(ctx, config, serviceRegistry)
-	websocketServer := provider.ProvideWebSocketServer(config, webSocket)
-	healthServer := provider.ProvideHealthServer(config)
+	server := provider.ProvideHTTPServer(configConfig, handlerRegistry)
+	grpcServer := provider.ProvideGRPCServer(ctx, configConfig, serviceRegistry)
+	websocketServer := provider.ProvideWebSocketServer(configConfig, webSocket)
+	healthServer := provider.ProvideHealthServer(configConfig)
 	consumerService := provider.ProvideEventConsumerService(mqClient, logger)
-	eventServer := provider.ProvideEventServer(config, consumerService, eventHandlerRegistry)
-	app := NewApp(config, loadResult, monitor, logger, transactionManager, client, mqClient, storage, handlerRegistry, webSocket, eventHandlerRegistry, serviceRegistry, server, grpcServer, websocketServer, healthServer, bus, consumerService, eventServer)
+	eventServer := provider.ProvideEventServer(configConfig, consumerService, eventHandlerRegistry)
+	app := NewApp(configConfig, loadResult, monitor, logger, transactionManager, client, mqClient, storage, handlerRegistry, webSocket, eventHandlerRegistry, serviceRegistry, server, grpcServer, websocketServer, healthServer, bus, consumerService, eventServer)
 	return app, nil
 }

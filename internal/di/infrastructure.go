@@ -13,7 +13,6 @@ import (
 // InfrastructureSet 基础设施
 var InfrastructureSet = wire.NewSet(
 	// 基础设施
-	provider.ProvideConfig,
 	provider.ProvideConfigValue,
 	provider.ProvideMonitor,
 	provider.ProvideLogger,

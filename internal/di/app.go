@@ -7,6 +7,7 @@ import (
 	"go.uber.org/zap"
 
 	diEvent "github.com/goairix/app/internal/di/event"
+	"github.com/goairix/app/internal/di/provider"
 	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/event"
 	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
@@ -29,7 +30,7 @@ import (
 // App 应用程序
 type App struct {
 	Config               *config.Config
-	ConfigWatcher        *config.Watcher
+	configResult         *config.LoadResult
 	Monitor              *telemetry.Monitor
 	Logger               *zap.Logger
 	TxManager            transactions.TransactionManager
@@ -47,6 +48,19 @@ type App struct {
 	EventBus             event.Bus
 	EventConsumer        *event.ConsumerService
 	EventServer          *eventServer.Server
+}
+
+// InitApp releases the config connection if a later provider fails during startup.
+func InitApp(ctx context.Context) (*App, error) {
+	result, err := provider.ProvideConfig()
+	if err != nil {
+		return nil, err
+	}
+	app, err := initApp(ctx, result)
+	if err != nil {
+		return nil, stderrors.Join(err, result.Close())
+	}
+	return app, nil
 }
 
 // NewApp 创建应用程序
@@ -71,13 +85,9 @@ func NewApp(
 	eventConsumer *event.ConsumerService,
 	eventServer *eventServer.Server,
 ) *App {
-	var watcher *config.Watcher
-	if loadResult != nil && loadResult.WatchSource != nil {
-		watcher = config.NewWatcher(loadResult.WatchSource, loadResult.LocalPath, nil)
-	}
 	return &App{
 		Config:               cfg,
-		ConfigWatcher:        watcher,
+		configResult:         loadResult,
 		Monitor:              monitor,
 		Logger:               logger,
 		TxManager:            txManager,
@@ -100,17 +110,17 @@ func NewApp(
 
 // StartConfigWatcher 启动配置中心热更新监听。
 func (app *App) StartConfigWatcher(ctx context.Context) error {
-	if app.ConfigWatcher == nil {
+	if app.configResult == nil {
 		return nil
 	}
-	return app.ConfigWatcher.Start(ctx)
+	return app.configResult.Watch(ctx, config.Publish)
 }
 
 // Stop 停止应用相关服务
 func (app *App) Stop(ctx context.Context) error {
 	var watchErr error
-	if app.ConfigWatcher != nil {
-		watchErr = app.ConfigWatcher.Stop()
+	if app.configResult != nil {
+		watchErr = app.configResult.Close()
 	}
 	resourceErr := errors.NewPipelineWithContext(ctx).Then(db.Close).Then(func() error {
 		return app.RedisClient.Close()

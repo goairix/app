@@ -1,74 +1,21 @@
 package config
 
 import (
-	"bytes"
-	"fmt"
-	"log/slog"
-	"os"
-	"strings"
-
-	"github.com/joho/godotenv"
+	configclient "github.com/goairix/config"
+	etcdsource "github.com/goairix/config/source/etcd"
 	"github.com/spf13/viper"
 )
 
-// LoadResult 配置加载结果
-type LoadResult struct {
-	Config      *Config
-	Source      string // "local" 或配置源类型如 "etcd"
-	SourcePath  string
-	LocalPath   string
-	WatchSource Source // 仅配置中心模式下非 nil
-}
+type LoadResult = configclient.Result[Config]
 
-// Load 按环境变量、配置中心、本地文件的优先级加载配置。
+// Load publishes the initial snapshot and returns the handle used for hot updates.
 func Load(path string) (*LoadResult, error) {
-	return load(path, createSource)
-}
-
-func load(path string, sourceFactory func(*ConfigCenterConfig) Source) (*LoadResult, error) {
-	_ = godotenv.Load()
-
-	v, err := readLocal(path)
+	result, err := configclient.Load(path, decodeConfig)
 	if err != nil {
 		return nil, err
 	}
-	bootstrapCenter, err := decodeConfigCenter(v)
-	if err != nil {
-		return nil, fmt.Errorf("解析引导配置失败: %w", err)
-	}
-
-	result := &LoadResult{Source: "local", SourcePath: path, LocalPath: path}
-	if source := sourceFactory(bootstrapCenter); source != nil {
-		result.WatchSource = source
-		data, err := source.Load()
-		if err != nil {
-			slog.Warn("从配置中心加载失败，回退使用本地配置",
-				"source", source.Type(), "error", err)
-		} else if err := v.MergeConfig(bytes.NewReader(data)); err != nil {
-			slog.Warn("配置中心内容解析失败，回退使用本地配置",
-				"source", source.Type(), "error", err)
-		} else {
-			result.Source = source.Type()
-			result.SourcePath = sourceKey(bootstrapCenter)
-		}
-	}
-
-	cfg, err := decodeConfig(v)
-	if err != nil {
-		return nil, err
-	}
-	Publish(cfg)
-	result.Config = cfg
+	Publish(result.Config)
 	return result, nil
-}
-
-func readLocal(path string) (*viper.Viper, error) {
-	v := viper.New()
-	v.SetConfigFile(path)
-	if err := v.ReadInConfig(); err != nil {
-		return nil, fmt.Errorf("读取配置文件失败: %w", err)
-	}
-	return v, nil
 }
 
 // decodeConfig 在合并本地和配置中心后应用环境变量。
@@ -182,54 +129,20 @@ func section(v *viper.Viper, name string) *viper.Viper {
 }
 
 func decodeConfigCenter(v *viper.Viper) (*ConfigCenterConfig, error) {
-	center := section(v, "config_center")
-	_ = center.BindEnv("type", "CONFIG_CENTER_TYPE")
-	_ = center.BindEnv("etcd.endpoints", "CONFIG_CENTER_ETCD_ENDPOINTS")
-	_ = center.BindEnv("etcd.key", "CONFIG_CENTER_ETCD_KEY")
-	_ = center.BindEnv("etcd.timeout", "CONFIG_CENTER_ETCD_TIMEOUT")
-	_ = center.BindEnv("etcd.username", "CONFIG_CENTER_ETCD_USERNAME")
-	_ = center.BindEnv("etcd.password", "CONFIG_CENTER_ETCD_PASSWORD")
-	if value, ok := os.LookupEnv("CONFIG_CENTER_ETCD_ENDPOINTS"); ok {
-		if value == "" {
-			center.Set("etcd.endpoints", []string{})
-		} else {
-			center.Set("etcd.endpoints", strings.Split(value, ","))
-		}
-	}
-	var cfg ConfigCenterConfig
-	if err := center.Unmarshal(&cfg); err != nil {
+	center, err := configclient.DecodeCenter(v)
+	if err != nil {
 		return nil, err
 	}
-	if cfg.Type == "" && cfg.Etcd == nil {
+	settings, err := etcdsource.Decode(v.Sub("config_center.etcd"))
+	if err != nil {
+		return nil, err
+	}
+	if center == nil && settings == nil {
 		return nil, nil
 	}
-	return &cfg, nil
-}
-
-// createSource 根据配置中心配置创建配置源
-func createSource(cc *ConfigCenterConfig) Source {
-	if cc == nil || cc.Type == "" || cc.Type == "static" {
-		return nil
+	cfg := &ConfigCenterConfig{Etcd: settings}
+	if center != nil {
+		cfg.Type = center.Type
 	}
-	switch cc.Type {
-	case "etcd":
-		if cc.Etcd == nil {
-			return nil
-		}
-		return NewEtcdSource(cc.Etcd)
-	default:
-		slog.Warn("不支持的配置中心类型", "type", cc.Type)
-		return nil
-	}
-}
-
-// sourceKey 获取配置源的 key 信息
-func sourceKey(cc *ConfigCenterConfig) string {
-	if cc == nil {
-		return ""
-	}
-	if cc.Type == "etcd" && cc.Etcd != nil {
-		return cc.Etcd.Key
-	}
-	return ""
+	return cfg, nil
 }

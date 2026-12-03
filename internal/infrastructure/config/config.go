@@ -2,7 +2,8 @@ package config
 
 import (
 	"sync/atomic"
-	"time"
+
+	etcdsource "github.com/goairix/config/source/etcd"
 )
 
 const (
@@ -23,19 +24,9 @@ func Publish(cfg *Config) {
 	currentConfig.Store(cfg)
 }
 
-// ConfigCenterConfig 配置中心配置
 type ConfigCenterConfig struct {
-	Type string            `mapstructure:"type"` // "etcd"
-	Etcd *EtcdSourceConfig `mapstructure:"etcd,omitempty"`
-}
-
-// EtcdSourceConfig etcd 配置中心连接配置
-type EtcdSourceConfig struct {
-	Endpoints []string      `mapstructure:"endpoints"`
-	Key       string        `mapstructure:"key"`
-	Timeout   time.Duration `mapstructure:"timeout"`
-	Username  string        `mapstructure:"username"`
-	Password  string        `mapstructure:"password"`
+	Type string             `mapstructure:"type"`
+	Etcd *etcdsource.Config `mapstructure:"etcd,omitempty"`
 }
 
 // Config 应用配置
@@ -60,5 +51,5 @@ func LoadConfig(configPath string) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	return result.Config, nil
+	return result.Config, result.Close()
 }
