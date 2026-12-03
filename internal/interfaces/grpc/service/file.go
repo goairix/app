@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/dysodeng/rpc/metadata"
+	"github.com/goairix/rpc/metadata"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 

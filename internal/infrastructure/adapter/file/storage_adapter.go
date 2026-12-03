@@ -4,7 +4,7 @@ import (
 	"context"
 	"io"
 
-	"github.com/dysodeng/fs"
+	"github.com/goairix/fs"
 
 	domainModel "github.com/goairix/app/internal/domain/file/model"
 	domainPort "github.com/goairix/app/internal/domain/file/port"

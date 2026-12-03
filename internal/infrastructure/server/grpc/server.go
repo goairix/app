@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dysodeng/rpc"
-	rpcConfig "github.com/dysodeng/rpc/config"
-	rpcLogger "github.com/dysodeng/rpc/logger"
-	"github.com/dysodeng/rpc/metrics"
-	"github.com/dysodeng/rpc/naming/etcd"
+	"github.com/goairix/rpc"
+	rpcConfig "github.com/goairix/rpc/config"
+	rpcLogger "github.com/goairix/rpc/logger"
+	"github.com/goairix/rpc/metrics"
+	"github.com/goairix/rpc/naming/etcd"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 

@@ -1,7 +1,7 @@
 package grpc
 
 import (
-	"github.com/dysodeng/rpc"
+	"github.com/goairix/rpc"
 
 	v1 "github.com/goairix/app/api/generated/go/proto/file/v1"
 	"github.com/goairix/app/internal/infrastructure/pkg/errors"

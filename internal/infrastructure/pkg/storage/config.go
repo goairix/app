@@ -1,6 +1,6 @@
 package storage
 
-import "github.com/dysodeng/fs/driver/local"
+import "github.com/goairix/fs/driver/local"
 
 // AccessMode 访问模式
 type AccessMode string

@@ -1,7 +1,7 @@
 package storage
 
 import (
-	"github.com/dysodeng/fs/driver/local"
+	"github.com/goairix/fs/driver/local"
 
 	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/pkg/redis"

@@ -6,7 +6,7 @@ import (
 	"fmt"
 
 	"github.com/bytedance/sonic"
-	"github.com/dysodeng/fs/driver/local"
+	"github.com/goairix/fs/driver/local"
 	"github.com/redis/go-redis/v9"
 )
 
