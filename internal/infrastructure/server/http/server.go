@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"go.opentelemetry.io/otel"
 
 	"github.com/goairix/app/internal/infrastructure/config"
 	httpInterfaces "github.com/goairix/app/internal/interfaces/http"
@@ -52,6 +55,11 @@ func (s *Server) Name() string {
 
 // Start 启动HTTP服务
 func (s *Server) Start() error {
+	listener, err := net.Listen("tcp", s.Addr())
+	if err != nil {
+		return err
+	}
+
 	// 设置gin模式
 	if !s.config.App.Debug {
 		gin.SetMode(gin.ReleaseMode)
@@ -64,7 +72,7 @@ func (s *Server) Start() error {
 	engine.Use(middleware.Recovery())
 	engine.Use(middleware.Logger())
 	engine.Use(middleware.CORS())
-	engine.Use(middleware.StartTrace())
+	handler := middleware.TraceHandler(engine, otel.GetTracerProvider(), s.config.App.Name)
 	engine.Use(middleware.Metrics())
 
 	// 静态资源管理
@@ -79,24 +87,16 @@ func (s *Server) Start() error {
 	s.engine = engine
 	s.httpServer = &http.Server{
 		Addr:              fmt.Sprintf("%s:%d", s.config.Server.HTTP.Host, s.config.Server.HTTP.Port),
-		Handler:           engine,
+		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	var errChan = make(chan error, 1)
 	go func() {
-		// ListenAndServe 只有在服务器关闭或发生错误时才会返回
-		if err := s.httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errChan <- err
+		if err := s.httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("serve http", "error", err)
 		}
 	}()
-
-	select {
-	case err := <-errChan:
-		return err
-	default:
-		return nil
-	}
+	return nil
 }
 
 // Stop 停止HTTP服务

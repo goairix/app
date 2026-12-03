@@ -8,10 +8,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
 	"github.com/pkg/errors"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
-	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/resource"
-	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 	"github.com/goairix/app/internal/infrastructure/pkg/websocket/message"
 )
 
@@ -24,7 +23,7 @@ var upgrader = websocket.Upgrader{
 }
 
 // Serve 处理 WebSocket 连接请求
-func Serve(writer http.ResponseWriter, request *http.Request) {
+func Serve(writer http.ResponseWriter, request *http.Request, tracer trace.Tracer) {
 	// 升级为 WebSocket 连接
 	conn, err := upgrader.Upgrade(writer, request, nil)
 	if err != nil {
@@ -64,7 +63,7 @@ func Serve(writer http.ResponseWriter, request *http.Request) {
 		userId:          userId,
 		clientId:        clientId.String(),
 		heartbeatTicker: time.NewTicker(time.Second * 5),
-		tracer:          trace.TracerProvider().Tracer(resource.ServiceName() + ".websocket"),
+		tracer:          tracer,
 	}
 	client.conn.SetCloseHandler(closeHandler)
 

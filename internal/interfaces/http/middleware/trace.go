@@ -1,73 +1,46 @@
 package middleware
 
 import (
-	"context"
-	"fmt"
+	"net/http"
 
 	"github.com/gin-gonic/gin"
-	"go.opentelemetry.io/otel"
+	"github.com/goairix/observability/httptrace"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/propagation"
-	semconv "go.opentelemetry.io/otel/semconv/v1.12.0"
-	oteltrace "go.opentelemetry.io/otel/trace"
-
-	"github.com/goairix/app/internal/infrastructure/config"
-	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
+	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
+	"go.opentelemetry.io/otel/trace"
 )
 
-// StartTrace trace
-func StartTrace() gin.HandlerFunc {
-	return func(ctx *gin.Context) {
-		savedCtx := ctx.Request.Context()
-		defer func() {
-			ctx.Request = ctx.Request.WithContext(savedCtx)
-		}()
+const (
+	traceIdKey     string = "X-Trace-Id"
+	traceSpanIdKey string = "X-Span-Id"
+)
 
-		traceIDByHex := ctx.Request.Header.Get("X-Trace-Id")
-		spanIDByHex := ctx.Request.Header.Get("X-Span-Id")
-
-		var newCtx context.Context
-		if traceIDByHex != "" {
-			traceID, _ := oteltrace.TraceIDFromHex(traceIDByHex)
-			spanID, _ := oteltrace.SpanIDFromHex(spanIDByHex)
-			spanCtx := oteltrace.NewSpanContext(oteltrace.SpanContextConfig{
-				TraceID:    traceID,
-				SpanID:     spanID,
-				TraceFlags: oteltrace.FlagsSampled,
-				Remote:     true,
-			})
-			carrier := propagation.HeaderCarrier{}
-			carrier.Set("X-Trace-Id", traceIDByHex)
-			newCtx = oteltrace.ContextWithRemoteSpanContext(otel.GetTextMapPropagator().Extract(savedCtx, carrier), spanCtx)
+// TraceHandler 在注册路由前安装 Gin 适配层，并返回供 http.Server 使用的追踪 handler。
+func TraceHandler(engine *gin.Engine, tp trace.TracerProvider, serverName string, opts ...otelhttp.Option) http.Handler {
+	engine.Use(func(c *gin.Context) {
+		span := trace.SpanFromContext(c.Request.Context())
+		c.Set(traceIdKey, span.SpanContext().TraceID().String())
+		if route := c.FullPath(); route != "" {
+			span.SetName(route)
+			span.SetAttributes(semconv.HTTPRoute(route))
 		} else {
-			newCtx = otel.GetTextMapPropagator().Extract(savedCtx, propagation.HeaderCarrier(ctx.Request.Header))
+			switch c.Request.Method {
+			case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodConnect, http.MethodTrace:
+				span.SetName("HTTP " + c.Request.Method + " route not found")
+			default:
+				span.SetName("HTTP route not found")
+			}
 		}
-
-		opts := []oteltrace.SpanStartOption{
-			oteltrace.WithAttributes(semconv.NetAttributesFromHTTPRequest("tcp", ctx.Request)...),
-			oteltrace.WithAttributes(semconv.EndUserAttributesFromHTTPRequest(ctx.Request)...),
-			oteltrace.WithAttributes(semconv.HTTPServerAttributesFromHTTPRequest(config.Current().App.Name, ctx.FullPath(), ctx.Request)...),
-			oteltrace.WithSpanKind(oteltrace.SpanKindServer),
+		c.Next()
+		if len(c.Errors) > 0 {
+			span.SetAttributes(attribute.String("gin.errors", c.Errors.String()))
 		}
-		spanName := ctx.FullPath()
-		if spanName == "" {
-			spanName = fmt.Sprintf("HTTP %s route not found", ctx.Request.Method)
-		}
-		spanCtx, span := trace.Tracer().Start(newCtx, spanName, opts...)
-		defer span.End()
-
-		ctx.Request = ctx.Request.WithContext(spanCtx)
-		ctx.Set("X-Trace-Id", span.SpanContext().TraceID().String())
-
-		ctx.Next()
-
-		status := ctx.Writer.Status()
-		attrs := semconv.HTTPAttributesFromHTTPStatusCode(status)
-		spanStatus, spanMessage := semconv.SpanStatusFromHTTPStatusCodeAndSpanKind(status, oteltrace.SpanKindServer)
-		span.SetAttributes(attrs...)
-		span.SetStatus(spanStatus, spanMessage)
-		if len(ctx.Errors) > 0 {
-			span.SetAttributes(attribute.String("gin.errors", ctx.Errors.String()))
-		}
+	})
+	defaults := []otelhttp.Option{
+		httptrace.WithLegacyHeaderNames(traceIdKey, traceSpanIdKey),
+		otelhttp.WithServerName(serverName),
+		otelhttp.WithFilter(func(r *http.Request) bool { return r.Method != http.MethodOptions }),
 	}
+	return httptrace.NewHandler(engine, tp, append(defaults, opts...)...)
 }

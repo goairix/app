@@ -7,11 +7,12 @@ import (
 	"context"
 
 	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry"
 	"github.com/google/wire"
 )
 
 // initApp wires providers after the initial configuration has been loaded.
-func initApp(ctx context.Context, loadResult *config.LoadResult) (*App, error) {
+func initApp(ctx context.Context, loadResult *config.LoadResult, monitor *telemetry.Monitor) (*App, error) {
 	panic(wire.Build(
 		InfrastructureSet, // 基础设施
 		ModulesSet,        // 业务模块

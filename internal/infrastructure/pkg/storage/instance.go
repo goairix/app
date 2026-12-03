@@ -1,15 +1,24 @@
 package storage
 
 import (
+	"sync"
+	"sync/atomic"
+
 	"github.com/goairix/fs/driver/local"
 
 	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/pkg/redis"
 )
 
-var cfg Config
+var current atomic.Pointer[Storage]
+var initMu sync.Mutex
 
 func Init(c *config.Config) (*Storage, error) {
+	initMu.Lock()
+	defer initMu.Unlock()
+	if existing := Instance(); existing != nil {
+		return existing, nil
+	}
 	var localMultipartStorage local.MultipartStorage
 	if c.Storage.Driver == "local" {
 		switch c.Storage.Local.MultipartStorage {
@@ -21,7 +30,7 @@ func Init(c *config.Config) (*Storage, error) {
 		}
 	}
 
-	cfg = Config{
+	cfg := Config{
 		Driver:    c.Storage.Driver,
 		CdnDomain: c.Storage.CdnDomain,
 		Local: Local{
@@ -84,10 +93,16 @@ func Init(c *config.Config) (*Storage, error) {
 		},
 	}
 
-	return Instance(), nil
+	driver, err := generateStorageDriver(cfg)
+	if err != nil {
+		return nil, err
+	}
+	s := &Storage{driver: driver, cdnDomain: cfg.CdnDomain}
+	current.Store(s)
+	return s, nil
 }
 
 // Instance 获取文件存储器实例
 func Instance() *Storage {
-	return instance(cfg)
+	return current.Load()
 }

@@ -15,28 +15,24 @@ import (
 	"github.com/goairix/app/internal/di/event"
 	"github.com/goairix/app/internal/di/provider"
 	"github.com/goairix/app/internal/domain/user/service"
-	config2 "github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/cache"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/file"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/permission"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry"
 	"github.com/goairix/app/internal/interfaces/grpc"
 	service4 "github.com/goairix/app/internal/interfaces/grpc/service"
 	"github.com/goairix/app/internal/interfaces/http"
 	file2 "github.com/goairix/app/internal/interfaces/http/handler/file"
 	"github.com/goairix/app/internal/interfaces/http/handler/passport"
 	"github.com/goairix/app/internal/interfaces/websocket"
-	"github.com/goairix/config"
 )
 
 // Injectors from wire.go:
 
 // initApp wires providers after the initial configuration has been loaded.
-func initApp(ctx context.Context, loadResult *config.Result[config2.Config]) (*App, error) {
+func initApp(ctx context.Context, loadResult *config.LoadResult, monitor *telemetry.Monitor) (*App, error) {
 	configConfig := provider.ProvideConfigValue(loadResult)
-	monitor, err := provider.ProvideMonitor(configConfig)
-	if err != nil {
-		return nil, err
-	}
 	logger, err := provider.ProvideLogger(ctx, configConfig)
 	if err != nil {
 		return nil, err
@@ -49,7 +45,7 @@ func initApp(ctx context.Context, loadResult *config.Result[config2.Config]) (*A
 	if err != nil {
 		return nil, err
 	}
-	mqClient, err := provider.ProvideMessageQueue(configConfig, monitor)
+	mqClient, err := provider.ProvideMessageQueue(configConfig)
 	if err != nil {
 		return nil, err
 	}

@@ -178,6 +178,7 @@ SECURITY_JWT_SECRET=your-secret-key
 # 可观测性配置
 MONITOR_SERVICE_NAME=app
 MONITOR_TRACER_OTLP_ENABLED=false
+MONITOR_TRACER_OTLP_PROTOCOL=http/protobuf
 MONITOR_TRACER_OTLP_ENDPOINT=http://127.0.0.1:4318
 ```
 
@@ -209,7 +210,7 @@ MONITOR_TRACER_OTLP_ENDPOINT=http://127.0.0.1:4318
 
 ### 链路追踪
 - 支持 OpenTelemetry
-- 可配置 OTLP 导出器
+- 追踪、指标和 OTel 日志可分别配置 `monitor.{tracer,metrics,log}.otlp_protocol`，修改后重启生效。默认使用 `http/protobuf`。例如，要向本机 Collector 上报 gRPC 追踪，将 `monitor.tracer` 的 `otlp_enabled` 设为 `true`、`otlp_protocol` 设为 `grpc`、`otlp_endpoint` 设为 `http://127.0.0.1:4317`。使用 TLS 时填写 `https://` 地址。开启 `monitor.log.otlp_enabled` 后，业务 Zap 日志同时写入本地文件并按 `monitor.log` 配置上报。两处使用相同的日志级别，传入请求上下文时可用同一个 trace ID 关联。
 - 自动追踪 HTTP、gRPC、数据库请求
 
 ### 指标监控

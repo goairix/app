@@ -9,7 +9,7 @@ import (
 )
 
 func Initialize(cfg *config.Config) (*gorm.DB, error) {
-	return initMainDB(cfg), nil
+	return initMainDB(cfg)
 }
 
 func DB() *gorm.DB {

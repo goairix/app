@@ -1,15 +1,11 @@
 package resource
 
-import "github.com/goairix/app/internal/infrastructure/config"
+import (
+	"cmp"
 
-func ServiceName() string {
-	return serviceName(config.Current())
-}
+	"github.com/goairix/app/internal/infrastructure/config"
+)
 
-func serviceName(cfg *config.Config) string {
-	name := cfg.App.Name
-	if cfg.Monitor.ServiceName != "" {
-		name = cfg.Monitor.ServiceName
-	}
-	return name
+func ServiceName(cfg *config.Config) string {
+	return cmp.Or(cfg.Monitor.ServiceName, cfg.App.Name)
 }

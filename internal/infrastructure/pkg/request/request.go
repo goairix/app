@@ -11,13 +11,41 @@ import (
 
 	"github.com/bytedance/sonic"
 	"github.com/pkg/errors"
+	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
 	oteltrace "go.opentelemetry.io/otel/trace"
 
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
 	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
+
+func (o *requestOption) newRequest(method, target string, body io.Reader) (*http.Request, context.CancelFunc, error) {
+	ctx := o.ctx
+	if deadline, ok := ctx.Deadline(); ok && time.Until(deadline) < o.timeout {
+		// Preserve the caller's values when the requested timeout extends its deadline.
+		ctx = context.WithoutCancel(ctx)
+	}
+	ctx, cancel := context.WithTimeout(ctx, o.timeout)
+	req, err := http.NewRequestWithContext(ctx, method, target, body)
+	if err != nil {
+		cancel()
+		return nil, nil, err
+	}
+	for k, v := range o.headers {
+		req.Header.Set(k, v)
+	}
+	if o.tracerTransmit {
+		otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
+		sc := oteltrace.SpanContextFromContext(ctx)
+		if sc.IsValid() {
+			req.Header.Set(o.traceIdKey, sc.TraceID().String())
+			req.Header.Set(o.traceSpanIdKey, sc.SpanID().String())
+		}
+	}
+	return req, cancel, nil
+}
 
 func request(requestUrl, method string, body io.Reader, opts ...Option) ([]byte, int, error) {
 	reqOpts := defaultRequestOptions()
@@ -28,23 +56,14 @@ func request(requestUrl, method string, body io.Reader, opts ...Option) ([]byte,
 	var response *http.Response
 	var err error
 
-	var traceId, traceSpanId string
 	if reqOpts.tracerTransmit {
-		_, span := trace.Tracer().Start(reqOpts.ctx, "request.HttpRequest")
+		var span oteltrace.Span
+		reqOpts.ctx, span = trace.Tracer().Start(reqOpts.ctx, "request.HttpRequest")
 		defer span.End()
-		if span.SpanContext().HasTraceID() {
-			traceId = span.SpanContext().TraceID().String()
-		}
-		if span.SpanContext().HasSpanID() {
-			traceSpanId = span.SpanContext().SpanID().String()
-		}
-
-		reqOpts.headers[reqOpts.traceIdKey] = traceId
-		reqOpts.headers[reqOpts.traceSpanIdKey] = traceSpanId
 
 		defer func() {
 			if err != nil {
-				span.SetStatus(codes.Ok, err.Error())
+				span.SetStatus(codes.Error, err.Error())
 				span.SetAttributes(attribute.String("request.HttpRequest.error", err.Error()))
 			} else {
 				span.SetStatus(codes.Ok, "")
@@ -59,38 +78,11 @@ func request(requestUrl, method string, body io.Reader, opts ...Option) ([]byte,
 		}()
 	}
 
-	// 检查传入的context是否有较短的超时时间
-	var timeoutCtx context.Context
-	var cancel context.CancelFunc
-
-	if deadline, ok := reqOpts.ctx.Deadline(); ok {
-		// 如果传入的context有deadline，检查是否比我们设置的超时更短
-		remainingTime := time.Until(deadline)
-		if remainingTime < reqOpts.timeout {
-			// 如果传入context的剩余时间比设置的超时更短，使用独立的context
-			// 但保留trace信息
-			if span := oteltrace.SpanFromContext(reqOpts.ctx); span.SpanContext().IsValid() {
-				// 创建带有trace信息的新context
-				newCtx := oteltrace.ContextWithSpan(context.Background(), span)
-				timeoutCtx, cancel = context.WithTimeout(newCtx, reqOpts.timeout)
-			} else {
-				timeoutCtx, cancel = context.WithTimeout(context.Background(), reqOpts.timeout)
-			}
-		} else {
-			timeoutCtx, cancel = context.WithTimeout(reqOpts.ctx, reqOpts.timeout)
-		}
-	} else {
-		timeoutCtx, cancel = context.WithTimeout(reqOpts.ctx, reqOpts.timeout)
-	}
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(timeoutCtx, method, requestUrl, body)
+	req, cancel, err := reqOpts.newRequest(method, requestUrl, body)
 	if err != nil {
 		return nil, 0, err
 	}
-	for headerName, headerValue := range reqOpts.headers {
-		req.Header.Add(headerName, headerValue)
-	}
+	defer cancel()
 
 	client := &http.Client{}
 	response, err = client.Do(req)
@@ -126,19 +118,10 @@ func streamRequest(requestUrl, method string, body io.Reader, fn func([]byte) er
 	var response *http.Response
 	var err error
 
-	var traceId, traceSpanId string
 	if reqOpts.tracerTransmit {
-		_, span := trace.Tracer().Start(reqOpts.ctx, "request.StreamRequest")
+		var span oteltrace.Span
+		reqOpts.ctx, span = trace.Tracer().Start(reqOpts.ctx, "request.StreamRequest")
 		defer span.End()
-		if span.SpanContext().HasTraceID() {
-			traceId = span.SpanContext().TraceID().String()
-		}
-		if span.SpanContext().HasSpanID() {
-			traceSpanId = span.SpanContext().SpanID().String()
-		}
-
-		reqOpts.headers[reqOpts.traceIdKey] = traceId
-		reqOpts.headers[reqOpts.traceSpanIdKey] = traceSpanId
 
 		defer func() {
 			if err != nil {
@@ -156,38 +139,11 @@ func streamRequest(requestUrl, method string, body io.Reader, fn func([]byte) er
 		}()
 	}
 
-	// 检查传入的context是否有较短的超时时间
-	var timeoutCtx context.Context
-	var cancel context.CancelFunc
-
-	if deadline, ok := reqOpts.ctx.Deadline(); ok {
-		// 如果传入的context有deadline，检查是否比我们设置的超时更短
-		remainingTime := time.Until(deadline)
-		if remainingTime < reqOpts.timeout {
-			// 如果传入context的剩余时间比设置的超时更短，使用独立的context
-			// 但保留trace信息
-			if span := oteltrace.SpanFromContext(reqOpts.ctx); span.SpanContext().IsValid() {
-				// 创建带有trace信息的新context
-				newCtx := oteltrace.ContextWithSpan(context.Background(), span)
-				timeoutCtx, cancel = context.WithTimeout(newCtx, reqOpts.timeout)
-			} else {
-				timeoutCtx, cancel = context.WithTimeout(context.Background(), reqOpts.timeout)
-			}
-		} else {
-			timeoutCtx, cancel = context.WithTimeout(reqOpts.ctx, reqOpts.timeout)
-		}
-	} else {
-		timeoutCtx, cancel = context.WithTimeout(reqOpts.ctx, reqOpts.timeout)
-	}
-	defer cancel()
-
-	req, err := http.NewRequestWithContext(timeoutCtx, method, requestUrl, body)
+	req, cancel, err := reqOpts.newRequest(method, requestUrl, body)
 	if err != nil {
 		return 0, err
 	}
-	for headerName, headerValue := range reqOpts.headers {
-		req.Header.Add(headerName, headerValue)
-	}
+	defer cancel()
 
 	client := &http.Client{}
 	response, err = client.Do(req)
@@ -218,7 +174,7 @@ func streamRequest(requestUrl, method string, body io.Reader, fn func([]byte) er
 	}
 
 	select {
-	case <-timeoutCtx.Done():
+	case <-req.Context().Done():
 		err = context.DeadlineExceeded
 		return 0, err
 	default:

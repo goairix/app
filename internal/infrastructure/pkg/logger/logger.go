@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 
+	"github.com/goairix/app/internal/infrastructure/config"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
@@ -11,7 +12,9 @@ import (
 )
 
 type logger struct {
-	_logger *zap.Logger
+	raw        *zap.Logger
+	caller     *zap.Logger
+	exportLogs bool
 }
 
 type Field struct {
@@ -29,20 +32,24 @@ func AddField(key string, value interface{}) Field {
 }
 
 func ZapLogger() *zap.Logger {
-	return _logger._logger
+	return _logger.raw
 }
 
 var _logger *logger
 
 // InitLogger 初始化日志
-func InitLogger(debug bool) {
-	newZapLogger(debug)
-	_logger = &logger{_logger: _zapLogger}
+func InitLogger(cfg *config.Config) error {
+	raw, err := newZapLogger(cfg)
+	if err != nil {
+		return err
+	}
+	_logger = &logger{raw: raw, caller: raw.WithOptions(zap.AddCallerSkip(2)), exportLogs: cfg.Monitor.Log.OtlpEnabled}
+	return nil
 }
 
 func (l *logger) log(ctx context.Context, level zapcore.Level, message string, fields ...Field) {
 	// logger 未初始化时降级到标准库日志
-	if l == nil || l._logger == nil {
+	if l == nil {
 		if level == zapcore.FatalLevel {
 			log.Fatalf("[FATAL] %s %v", message, fieldsToArgs(fields))
 		}
@@ -50,37 +57,42 @@ func (l *logger) log(ctx context.Context, level zapcore.Level, message string, f
 		return
 	}
 
-	fields = append(
-		fields,
-		l.trace(ctx)...,
-	)
-
-	zipFields := make([]zap.Field, 0, len(fields))
+	check := l.caller.Check(level, message)
+	if check == nil {
+		return
+	}
+	contextFields := TraceFields(ctx)
+	zapFields := make([]zap.Field, 0, len(fields)+len(contextFields))
 	for _, field := range fields {
 		if field.Key == "error_field" {
-			zipFields = append(zipFields, zap.Error(field.Value.(error)))
+			zapFields = append(zapFields, zap.Error(field.Value.(error)))
 		} else {
-			zipFields = append(zipFields, zap.Any(field.Key, field.Value))
+			zapFields = append(zapFields, zap.Any(field.Key, field.Value))
 		}
 	}
 
-	check := l._logger.Check(level, message)
-	check.Write(zipFields...)
+	zapFields = append(zapFields, contextFields...)
+	check.Write(zapFields...)
 }
 
-func (l *logger) trace(ctx context.Context) []Field {
+// TraceFields associates a Zap entry with the active span on both outputs.
+func TraceFields(ctx context.Context) []zap.Field {
 	span := trace.SpanFromContext(ctx)
-	var fields []Field
+	var fields []zap.Field
+	if _logger != nil && _logger.exportLogs {
+		// otelzap reads the context from Interface. SkipType keeps it out of the local JSON.
+		fields = append(fields, zap.Field{Type: zapcore.SkipType, Interface: ctx})
+	}
 	if span.SpanContext().HasTraceID() {
-		fields = append(fields, Field{Key: "trace_id", Value: span.SpanContext().TraceID().String()})
+		fields = append(fields, zap.String("trace_id", span.SpanContext().TraceID().String()))
 	}
 	if span.SpanContext().HasSpanID() {
-		fields = append(fields, Field{Key: "span_id", Value: span.SpanContext().SpanID().String()})
+		fields = append(fields, zap.String("span_id", span.SpanContext().SpanID().String()))
 	}
 	if spanIns, ok := span.(sdktrace.ReadWriteSpan); ok {
-		fields = append(fields, Field{Key: "span_name", Value: spanIns.Name()})
+		fields = append(fields, zap.String("span_name", spanIns.Name()))
 		if spanIns.Parent().HasSpanID() {
-			fields = append(fields, Field{Key: "parent_span_id", Value: spanIns.Parent().SpanID().String()})
+			fields = append(fields, zap.String("parent_span_id", spanIns.Parent().SpanID().String()))
 		}
 	}
 	return fields
@@ -120,5 +132,5 @@ func Panic(ctx context.Context, message string, fields ...Field) {
 }
 
 func WithOptions(opts ...zap.Option) *zap.Logger {
-	return _logger._logger.WithOptions(opts...)
+	return _logger.raw.WithOptions(opts...)
 }

@@ -4,10 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
+	"go.opentelemetry.io/otel"
+
 	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/resource"
 	"github.com/goairix/app/internal/infrastructure/pkg/websocket"
 	webSocket "github.com/goairix/app/internal/interfaces/websocket"
 )
@@ -37,6 +42,11 @@ func (s *Server) Name() string {
 
 // Start 启动WebSocket服务
 func (s *Server) Start() error {
+	listener, err := net.Listen("tcp", s.Addr())
+	if err != nil {
+		return err
+	}
+
 	// websocket 客户端连接hub
 	websocket.HubBus = websocket.NewHub()
 	websocket.InitMetrics()
@@ -52,25 +62,19 @@ func (s *Server) Start() error {
 
 	// 注册路由
 	mux := http.NewServeMux()
+	tracer := otel.Tracer(resource.ServiceName(s.config) + ".websocket")
 	mux.HandleFunc("/ws/v1/message", func(w http.ResponseWriter, r *http.Request) {
-		websocket.Serve(w, r)
+		websocket.Serve(w, r, tracer)
 	})
 
 	s.wsServer.Handler = mux
 
-	var errChan = make(chan error, 1)
 	go func() {
-		if err := s.wsServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errChan <- err
+		if err := s.wsServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("serve websocket", "error", err)
 		}
 	}()
-
-	select {
-	case err := <-errChan:
-		return err
-	default:
-		return nil
-	}
+	return nil
 }
 
 // Addr 获取服务地址

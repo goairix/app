@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"os"
+	"log"
 	"os/signal"
+	"slices"
 	"syscall"
 	"time"
 
@@ -13,93 +15,67 @@ import (
 	"github.com/goairix/app/internal/infrastructure/server"
 )
 
-type app struct {
-	ctx     context.Context
-	mainApp *di.App
-	servers []server.Server
-}
-
-func newApp(ctx context.Context) *app {
-	return &app{
-		ctx: ctx,
-	}
-}
-
-func (app *app) run() {
-	// 应用初始化
-	app.initialize()
-
-	// 启动服务
-	app.serve()
-
-	// 等待中断信息并优雅地关闭服务
-	app.waitForInterruptSignal()
-}
-
-func (app *app) initialize() {
-	mainApp, err := di.InitApp(app.ctx)
+func run(ctx context.Context) (err error) {
+	app, err := di.InitApp(ctx)
 	if err != nil {
-		logger.Fatal(app.ctx, "应用初始化失败", logger.ErrorField(err))
+		return fmt.Errorf("应用初始化失败: %w", err)
 	}
-	if err := mainApp.StartConfigWatcher(app.ctx); err != nil {
-		logger.Fatal(app.ctx, "配置热更新启动失败", logger.ErrorField(err))
-	}
-	app.mainApp = mainApp
-}
 
-func (app *app) registerServer(servers ...server.Server) {
-	for _, svc := range servers {
-		if svc.IsEnabled() {
-			app.servers = append(app.servers, svc)
+	var started []server.Server
+	defer func() { err = errors.Join(err, shutdown(ctx, app, started)) }()
+
+	if err := app.StartConfigWatcher(ctx); err != nil {
+		return fmt.Errorf("配置热更新启动失败: %w", err)
+	}
+	for _, svc := range []server.Server{app.EventServer, app.GRPCServer, app.HTTPServer, app.WSServer, app.HealthServer} {
+		if !svc.IsEnabled() {
+			continue
 		}
-	}
-}
-
-func (app *app) serve() {
-	logger.Info(app.ctx, "start app server...")
-
-	// 注册服务
-	app.registerServer(
-		app.mainApp.EventServer,
-		app.mainApp.GRPCServer,
-		app.mainApp.HTTPServer,
-		app.mainApp.WSServer,
-		app.mainApp.HealthServer,
-	)
-
-	// 启动服务
-	for _, serverIns := range app.servers {
-		if err := serverIns.Start(); err != nil {
-			logger.Fatal(app.ctx, fmt.Sprintf("%s服务启动失败", serverIns.Name()), logger.ErrorField(err))
+		if err := svc.Start(); err != nil {
+			return fmt.Errorf("%s 服务启动失败: %w", svc.Name(), err)
 		}
-		logger.Info(app.ctx, fmt.Sprintf("%s服务已启动", serverIns.Name()), logger.AddField("addr", serverIns.Addr()))
+		started = append(started, svc)
+		logger.Info(ctx, svc.Name()+" 服务已启动", logger.AddField("addr", svc.Addr()))
+	}
+	select {
+	case err := <-app.GRPCServer.ServeError():
+		return err
+	case <-ctx.Done():
+		logger.Info(ctx, "正在关闭服务...")
+		return nil
 	}
 }
 
-func (app *app) waitForInterruptSignal() {
-	// 等待中断信号优雅地关闭服务器
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-	<-quit
-	logger.Info(app.ctx, "正在关闭服务...")
-
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+func shutdown(ctx context.Context, app *di.App, started []server.Server) error {
+	total, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 	defer cancel()
-
-	// 关闭服务
-	for _, serverIns := range app.servers {
-		if err := serverIns.Stop(ctx); err != nil {
-			logger.Error(ctx, fmt.Sprintf("%s服务关闭失败", serverIns.Name()), logger.ErrorField(err))
+	work, cancelWork := context.WithTimeout(total, 40*time.Second)
+	defer cancelWork()
+	done := make(chan error, 1)
+	go func() {
+		var closeErr error
+		for _, svc := range slices.Backward(started) {
+			if e := svc.Stop(work); e != nil {
+				closeErr = errors.Join(closeErr, fmt.Errorf("停止 %s: %w", svc.Name(), e))
+			}
 		}
-		logger.Info(ctx, fmt.Sprintf("%s服务已关闭", serverIns.Name()))
+		done <- errors.Join(closeErr, app.CloseResources(work))
+	}()
+	var err error
+	select {
+	case closeErr := <-done:
+		err = closeErr
+	case <-work.Done():
+		err = work.Err()
 	}
-
-	if err := app.mainApp.Stop(ctx); err != nil {
-		logger.Error(ctx, "应用停止失败", logger.ErrorField(err))
-	}
+	return errors.Join(err, app.Monitor.Shutdown(total))
 }
 
 func Execute() {
-	ctx := context.Background()
-	newApp(ctx).run()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	err := run(ctx)
+	stop()
+	if err != nil {
+		log.Fatal(err)
+	}
 }

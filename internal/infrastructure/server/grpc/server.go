@@ -2,6 +2,7 @@ package grpc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -12,13 +13,12 @@ import (
 	"github.com/goairix/rpc/metrics"
 	"github.com/goairix/rpc/naming/etcd"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
 
 	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/pkg/helper"
-	"github.com/goairix/app/internal/infrastructure/pkg/logger"
 	telemetryMetrics "github.com/goairix/app/internal/infrastructure/pkg/telemetry/metrics"
-	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 	GRPC "github.com/goairix/app/internal/interfaces/grpc"
 )
 
@@ -28,6 +28,7 @@ type Server struct {
 	config    *config.Config
 	registry  *GRPC.ServiceRegistry
 	rpcServer rpc.Server
+	serveErr  chan error
 }
 
 // NewServer 创建gRPC服务
@@ -70,51 +71,41 @@ func (s *Server) Start() error {
 			Namespace:   strings.Trim(s.config.Etcd.GRPC.KeyPrefix, "/"),
 		},
 	}
-	if s.config.Monitor.Metrics.OtlpEnabled {
-		conf.OtelCollectorEndpoint = s.config.Monitor.Metrics.OtlpEndpoint
-	}
-
 	rpcLogger.Init(s.config.App.Environment == config.Prod)
 
 	// 设置 meter 到 RPC 框架
 	err := metrics.SetMeter(telemetryMetrics.Meter(), s.config.App.Name)
 	if err != nil {
-		logger.Fatal(s.ctx, "grpc metrics set failed", logger.ErrorField(err))
+		return fmt.Errorf("set gRPC meter: %w", err)
 	}
 
 	registry, err := etcd.NewEtcdRegistry(conf, opts...)
 	if err != nil {
-		logger.Fatal(s.ctx, "grpc etcd connect failed", logger.ErrorField(err))
+		return fmt.Errorf("connect gRPC registry: %w", err)
 	}
 
 	s.rpcServer = rpc.NewServer(
 		conf,
 		registry,
 		rpc.WithServerGrpcServerOption(
-			grpc.StatsHandler(otelgrpc.NewServerHandler(otelgrpc.WithTracerProvider(trace.TracerProvider()))),
+			grpc.StatsHandler(otelgrpc.NewServerHandler(otelgrpc.WithTracerProvider(otel.GetTracerProvider()))),
 		),
 	)
 
 	// 注册服务
 	err = s.registry.RegisterGRPCService(s.rpcServer)
 	if err != nil {
-		logger.Fatal(s.ctx, "grpc service register failed", logger.ErrorField(err))
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), 5*time.Second)
+		defer cancel()
+		return errors.Join(fmt.Errorf("register gRPC service: %w", err), s.rpcServer.Shutdown(cleanup))
 	}
 
-	var errChan = make(chan error, 1)
-	go func() {
-		if err = s.rpcServer.Serve(); err != nil {
-			errChan <- err
-		}
-	}()
-
-	select {
-	case err = <-errChan:
-		return err
-	default:
-		return nil
-	}
+	s.serveErr = make(chan error, 1)
+	go func() { s.serveErr <- s.rpcServer.Serve() }()
+	return nil
 }
+
+func (s *Server) ServeError() <-chan error { return s.serveErr }
 
 // Addr 获取服务地址
 func (s *Server) Addr() string {
@@ -122,6 +113,6 @@ func (s *Server) Addr() string {
 }
 
 // Stop 停止gRPC服务
-func (s *Server) Stop(_ context.Context) error {
-	return s.rpcServer.Stop()
+func (s *Server) Stop(ctx context.Context) error {
+	return s.rpcServer.Shutdown(ctx)
 }

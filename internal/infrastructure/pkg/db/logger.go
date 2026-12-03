@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 	gormLogger "gorm.io/gorm/logger"
 
@@ -93,7 +91,7 @@ func (l *GormLogger) Trace(ctx context.Context, begin time.Time, fc func() (stri
 	sql, rows := fc()
 	_, file, line, _ := runtime.Caller(3)
 
-	traceFields := l.trace(ctx)
+	traceFields := logger.TraceFields(ctx)
 
 	if err != nil && !errors.Is(err, gormLogger.ErrRecordNotFound) {
 		// 错误日志
@@ -134,22 +132,4 @@ func (l *GormLogger) Trace(ctx context.Context, begin time.Time, fc func() (stri
 			)
 		}
 	}
-}
-
-func (l *GormLogger) trace(ctx context.Context) []zap.Field {
-	span := trace.SpanFromContext(ctx)
-	var fields []zap.Field
-	if span.SpanContext().HasTraceID() {
-		fields = append(fields, zap.Any("trace_id", span.SpanContext().TraceID().String()))
-	}
-	if span.SpanContext().HasSpanID() {
-		fields = append(fields, zap.Any("span_id", span.SpanContext().SpanID().String()))
-	}
-	if spanIns, ok := span.(sdktrace.ReadWriteSpan); ok {
-		fields = append(fields, zap.Any("span_name", spanIns.Name()))
-		if spanIns.Parent().HasSpanID() {
-			fields = append(fields, zap.Any("parent_span_id", spanIns.Parent().SpanID().String()))
-		}
-	}
-	return fields
 }

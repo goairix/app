@@ -3,6 +3,7 @@ package di
 import (
 	"context"
 	stderrors "errors"
+	"time"
 
 	"go.uber.org/zap"
 
@@ -50,15 +51,21 @@ type App struct {
 	EventServer          *eventServer.Server
 }
 
-// InitApp releases the config connection if a later provider fails during startup.
+// InitApp owns the configuration connection and telemetry during startup.
 func InitApp(ctx context.Context) (*App, error) {
 	result, err := provider.ProvideConfig()
 	if err != nil {
 		return nil, err
 	}
-	app, err := initApp(ctx, result)
+	monitor, err := telemetry.InitMonitor(ctx, result.Config)
 	if err != nil {
 		return nil, stderrors.Join(err, result.Close())
+	}
+	app, err := initApp(ctx, result, monitor)
+	if err != nil {
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		return nil, stderrors.Join(err, monitor.Shutdown(cleanup), result.Close())
 	}
 	return app, nil
 }
@@ -116,15 +123,13 @@ func (app *App) StartConfigWatcher(ctx context.Context) error {
 	return app.configResult.Watch(ctx, config.Publish)
 }
 
-// Stop 停止应用相关服务
-func (app *App) Stop(ctx context.Context) error {
+// CloseResources 关闭配置监听和业务依赖。
+func (app *App) CloseResources(ctx context.Context) error {
 	var watchErr error
 	if app.configResult != nil {
 		watchErr = app.configResult.Close()
 	}
-	resourceErr := errors.NewPipelineWithContext(ctx).Then(db.Close).Then(func() error {
-		return app.RedisClient.Close()
-	}).Then(func() error {
+	resourceErr := errors.NewPipelineWithContext(ctx).Then(db.Close, redis.Close).Then(func() error {
 		return app.MessageQueue.Close(ctx)
 	}).ExecuteParallel()
 	return stderrors.Join(watchErr, resourceErr)

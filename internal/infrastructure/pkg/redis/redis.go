@@ -2,6 +2,7 @@ package redis
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"strings"
@@ -95,28 +96,21 @@ func testConnection(client Client, name string) error {
 }
 
 func Initialize(cfg *config.Config) (Client, error) {
-	var err error
-
-	// 初始化主Redis客户端
-	mainClient, err = createRedisClient(cfg.Redis.Main)
+	main, err := createRedisClient(cfg.Redis.Main)
 	if err != nil {
-		log.Fatalf("failed to create main redis client: %+v", err)
+		return nil, fmt.Errorf("create main redis client: %w", err)
 	}
-
-	// 初始化缓存Redis客户端
-	cacheClient, err = createRedisClient(cfg.Redis.Cache)
+	cache, err := createRedisClient(cfg.Redis.Cache)
 	if err != nil {
-		log.Fatalf("failed to create cache redis client: %+v", err)
+		return nil, errors.Join(fmt.Errorf("create cache redis client: %w", err), main.Close())
 	}
-
-	// 测试连接
-	if err = testConnection(mainClient, "main"); err != nil {
-		log.Fatalf("main redis connection test failed: %+v", err)
+	if err := testConnection(main, "main"); err != nil {
+		return nil, errors.Join(err, main.Close(), cache.Close())
 	}
-
-	if err = testConnection(cacheClient, "cache"); err != nil {
-		log.Fatalf("cache redis connection test failed: %+v", err)
+	if err := testConnection(cache, "cache"); err != nil {
+		return nil, errors.Join(err, main.Close(), cache.Close())
 	}
+	mainClient, cacheClient = main, cache
 
 	log.Println("redis connections initialized successfully")
 
@@ -133,14 +127,8 @@ func CacheClient() Client {
 	return cacheClient
 }
 
-func Close() {
-	if err := mainClient.Close(); err != nil {
-		log.Printf("failed to close main redis connection: %+v", err)
-	}
-	if err := cacheClient.Close(); err != nil {
-		log.Printf("failed to close cache redis connection: %+v", err)
-	}
-	log.Println("redis connections closed")
+func Close() error {
+	return errors.Join(mainClient.Close(), cacheClient.Close())
 }
 
 // MainKey 构建安全key

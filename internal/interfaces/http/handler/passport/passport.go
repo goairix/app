@@ -27,7 +27,7 @@ func NewPassportHandler(passportService service.PassportApplicationService) *Han
 }
 
 func (h *Handler) Login(ctx *gin.Context) {
-	spanCtx, span := trace.Tracer().Start(trace.Gin(ctx), h.baseTraceSpanName+".Login")
+	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), h.baseTraceSpanName+".Login")
 	defer span.End()
 
 	platformType := ctx.GetHeader("PlatformType")
@@ -57,7 +57,7 @@ func (h *Handler) Login(ctx *gin.Context) {
 }
 
 func (h *Handler) RefreshToken(ctx *gin.Context) {
-	spanCtx, span := trace.Tracer().Start(trace.Gin(ctx), h.baseTraceSpanName+".RefreshToken")
+	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), h.baseTraceSpanName+".RefreshToken")
 	defer span.End()
 
 	var req passport.RefreshTokenRequest

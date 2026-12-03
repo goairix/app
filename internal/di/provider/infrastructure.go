@@ -2,6 +2,8 @@ package provider
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 
 	"go.uber.org/zap"
@@ -15,7 +17,6 @@ import (
 	"github.com/goairix/app/internal/infrastructure/pkg/mq"
 	"github.com/goairix/app/internal/infrastructure/pkg/redis"
 	"github.com/goairix/app/internal/infrastructure/pkg/storage"
-	"github.com/goairix/app/internal/infrastructure/pkg/telemetry"
 )
 
 // ProvideConfig 提供配置
@@ -37,14 +38,11 @@ func ProvideConfigValue(result *config.LoadResult) *config.Config {
 	return result.Config
 }
 
-// ProvideMonitor 提供可观测性配置
-func ProvideMonitor(cfg *config.Config) (*telemetry.Monitor, error) {
-	return telemetry.InitMonitor(cfg)
-}
-
 // ProvideLogger 提供日志
 func ProvideLogger(ctx context.Context, cfg *config.Config) (*zap.Logger, error) {
-	logger.InitLogger(cfg.App.Debug)
+	if err := logger.InitLogger(cfg); err != nil {
+		return nil, err
+	}
 	logger.Info(ctx, "应用初始化中...")
 	return logger.ZapLogger(), nil
 }
@@ -61,12 +59,12 @@ func ProvideDB(ctx context.Context, cfg *config.Config) (transactions.Transactio
 	if cfg.Database.Migration.Enabled {
 		// 执行数据库迁移
 		if err = migration.Migrate(ctx, txManager); err != nil {
-			logger.Fatal(ctx, "数据库迁移失败", logger.ErrorField(err))
+			return nil, errors.Join(fmt.Errorf("数据库迁移失败: %w", err), db.Close())
 		}
 
 		// 填充初始数据
 		if err = migration.Seed(ctx, txManager); err != nil {
-			logger.Fatal(ctx, "初始数据填充失败", logger.ErrorField(err))
+			return nil, errors.Join(fmt.Errorf("初始数据填充失败: %w", err), db.Close())
 		}
 	}
 	return txManager, nil
@@ -82,7 +80,7 @@ func ProvideRedis(cfg *config.Config) (redis.Client, error) {
 }
 
 // ProvideMessageQueue 提供消息队列
-func ProvideMessageQueue(cfg *config.Config, _ *telemetry.Monitor) (*mq.Client, error) {
+func ProvideMessageQueue(cfg *config.Config) (*mq.Client, error) {
 	return mq.Init(cfg)
 }
 

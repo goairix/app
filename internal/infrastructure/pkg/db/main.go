@@ -16,7 +16,7 @@ import (
 var db *gorm.DB
 var dbDriver string
 
-func initMainDB(cfg *config.Config) *gorm.DB {
+func initMainDB(cfg *config.Config) (*gorm.DB, error) {
 	var err error
 	var dsn string
 	var driver string
@@ -45,6 +45,8 @@ func initMainDB(cfg *config.Config) *gorm.DB {
 			cfg.Database.Port,
 		)
 		dbConnector = postgres.Open(dsn)
+	default:
+		return nil, fmt.Errorf("unsupported database driver %q", cfg.Database.Driver)
 	}
 
 	dbDriver = driver
@@ -59,10 +61,13 @@ func initMainDB(cfg *config.Config) *gorm.DB {
 		Logger: NewGormLogger(), // db日志
 	})
 	if err != nil {
-		log.Fatalf("failed to connect main database %+v", err)
+		return nil, fmt.Errorf("connect main database: %w", err)
 	}
 
-	sqlDB, _ := db.DB()
+	sqlDB, err := db.DB()
+	if err != nil {
+		return nil, err
+	}
 
 	// 连接池
 	sqlDB.SetMaxIdleConns(maxIdleConn)                                     // 连接池最大允许的空闲连接数，如果没有sql任务需要执行的连接数大于该值，超过的连接会被连接池关闭。
@@ -71,5 +76,5 @@ func initMainDB(cfg *config.Config) *gorm.DB {
 
 	log.Println("main database connection successful")
 
-	return db
+	return db, nil
 }

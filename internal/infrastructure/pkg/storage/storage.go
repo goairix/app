@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"sync"
 
 	"github.com/goairix/fs"
 	"github.com/goairix/fs/driver/alioss"
@@ -13,11 +12,6 @@ import (
 	"github.com/goairix/fs/driver/minio"
 	"github.com/goairix/fs/driver/s3"
 	"github.com/goairix/fs/driver/txcos"
-)
-
-var (
-	fsInstance     *Storage
-	fsInstanceOnce sync.Once
 )
 
 type Storage struct {
@@ -68,19 +62,6 @@ func (storage *Storage) RelativePath(ctx context.Context, path string) string {
 		return path
 	}
 	return originalPath
-}
-
-func instance(cfg Config) *Storage {
-	fsInstanceOnce.Do(func() {
-		fsInstance = new(Storage)
-		driver, err := generateStorageDriver(cfg)
-		if err != nil {
-			panic(err)
-		}
-		fsInstance.driver = driver
-		fsInstance.cdnDomain = cfg.CdnDomain
-	})
-	return fsInstance
 }
 
 func generateStorageDriver(cfg Config) (fs.FileSystem, error) {

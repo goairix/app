@@ -14,7 +14,6 @@ import (
 var InfrastructureSet = wire.NewSet(
 	// 基础设施
 	provider.ProvideConfigValue,
-	provider.ProvideMonitor,
 	provider.ProvideLogger,
 	provider.ProvideDB,
 	provider.ProvideRedis,

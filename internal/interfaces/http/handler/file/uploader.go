@@ -30,7 +30,7 @@ func NewUploaderHandler(uploaderService service.UploaderApplicationService) *Upl
 
 // UploadFile 上传文件
 func (c *UploaderHandler) UploadFile(ctx *gin.Context) {
-	spanCtx, span := trace.Tracer().Start(trace.Gin(ctx), c.baseTraceSpanName+".UploadFile")
+	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), c.baseTraceSpanName+".UploadFile")
 	defer span.End()
 
 	fileForm, header, err := ctx.Request.FormFile("file")
@@ -54,7 +54,7 @@ func (c *UploaderHandler) UploadFile(ctx *gin.Context) {
 
 // InitMultipartUpload 初始化分片上传
 func (c *UploaderHandler) InitMultipartUpload(ctx *gin.Context) {
-	spanCtx, span := trace.Tracer().Start(trace.Gin(ctx), c.baseTraceSpanName+".InitMultipartUpload")
+	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), c.baseTraceSpanName+".InitMultipartUpload")
 	defer span.End()
 
 	var req fileReq.InitMultipartUploadReq
@@ -74,7 +74,7 @@ func (c *UploaderHandler) InitMultipartUpload(ctx *gin.Context) {
 
 // UploadPart 上传分片
 func (c *UploaderHandler) UploadPart(ctx *gin.Context) {
-	spanCtx, span := trace.Tracer().Start(trace.Gin(ctx), c.baseTraceSpanName+".UploadPart")
+	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), c.baseTraceSpanName+".UploadPart")
 	defer span.End()
 
 	uploadID := ctx.PostForm("upload_id")
@@ -112,7 +112,7 @@ func (c *UploaderHandler) UploadPart(ctx *gin.Context) {
 
 // CompleteMultipartUpload 完成分片上传
 func (c *UploaderHandler) CompleteMultipartUpload(ctx *gin.Context) {
-	spanCtx, span := trace.Tracer().Start(trace.Gin(ctx), c.baseTraceSpanName+".CompleteMultipartUpload")
+	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), c.baseTraceSpanName+".CompleteMultipartUpload")
 	defer span.End()
 
 	var req fileReq.CompleteMultipartUploadReq
@@ -132,7 +132,7 @@ func (c *UploaderHandler) CompleteMultipartUpload(ctx *gin.Context) {
 
 // MultipartUploadStatus 查询分片上传状态
 func (c *UploaderHandler) MultipartUploadStatus(ctx *gin.Context) {
-	spanCtx, span := trace.Tracer().Start(trace.Gin(ctx), c.baseTraceSpanName+".MultipartUploadStatus")
+	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), c.baseTraceSpanName+".MultipartUploadStatus")
 	defer span.End()
 
 	var req fileReq.MultipartUploadStatusReq
