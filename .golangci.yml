@@ -7,7 +7,7 @@ run:
   # 设置最大并行数
   concurrency: 4
   # 允许的 Go 版本
-  go: '1.24'
+  go: '1.26'
   # 分析模式
   allow-parallel-runners: true
   # 忽略 Go 版本检查

@@ -58,7 +58,7 @@
 ## 🛠️ 技术栈
 
 ### 核心框架
-- **Go**: 1.24+
+- **Go**: 1.26.11+
 - **Gin**: HTTP Web 框架
 - **gRPC**: 高性能 RPC 框架
 - **WebSocket**: 实时通信
@@ -85,7 +85,7 @@
 
 ### 环境要求
 
-- Go 1.24+
+- Go 1.26.11+
 - PostgreSQL 或 MySQL
 - Redis
 - RabbitMQ (可选)
