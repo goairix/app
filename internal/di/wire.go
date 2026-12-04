@@ -12,7 +12,7 @@ import (
 )
 
 // initApp wires providers after the initial configuration has been loaded.
-func initApp(ctx context.Context, loadResult *config.LoadResult, monitor *telemetry.Monitor) (*App, error) {
+func initApp(ctx context.Context, cfg *config.Config, monitor *telemetry.Monitor) (*App, error) {
 	panic(wire.Build(
 		InfrastructureSet, // 基础设施
 		ModulesSet,        // 业务模块

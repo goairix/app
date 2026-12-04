@@ -61,19 +61,19 @@ func InitApp(ctx context.Context) (*App, error) {
 	if err != nil {
 		return nil, stderrors.Join(err, result.Close())
 	}
-	app, err := initApp(ctx, result, monitor)
+	app, err := initApp(ctx, result.Config, monitor)
 	if err != nil {
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		return nil, stderrors.Join(err, monitor.Shutdown(cleanup), result.Close())
 	}
+	app.configResult = result
 	return app, nil
 }
 
 // NewApp 创建应用程序
 func NewApp(
 	cfg *config.Config,
-	loadResult *config.LoadResult,
 	monitor *telemetry.Monitor,
 	logger *zap.Logger,
 	txManager transactions.TransactionManager,
@@ -94,7 +94,6 @@ func NewApp(
 ) *App {
 	return &App{
 		Config:               cfg,
-		configResult:         loadResult,
 		Monitor:              monitor,
 		Logger:               logger,
 		TxManager:            txManager,

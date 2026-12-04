@@ -33,11 +33,6 @@ func ProvideConfig() (*config.LoadResult, error) {
 	return result, nil
 }
 
-// ProvideConfigValue 提供当前加载的配置值。
-func ProvideConfigValue(result *config.LoadResult) *config.Config {
-	return result.Config
-}
-
 // ProvideLogger 提供日志
 func ProvideLogger(ctx context.Context, cfg *config.Config) (*zap.Logger, error) {
 	if err := logger.InitLogger(cfg); err != nil {

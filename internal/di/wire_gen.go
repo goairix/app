@@ -31,25 +31,24 @@ import (
 // Injectors from wire.go:
 
 // initApp wires providers after the initial configuration has been loaded.
-func initApp(ctx context.Context, loadResult *config.LoadResult, monitor *telemetry.Monitor) (*App, error) {
-	configConfig := provider.ProvideConfigValue(loadResult)
-	logger, err := provider.ProvideLogger(ctx, configConfig)
+func initApp(ctx context.Context, cfg *config.Config, monitor *telemetry.Monitor) (*App, error) {
+	logger, err := provider.ProvideLogger(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-	transactionManager, err := provider.ProvideDB(ctx, configConfig)
+	transactionManager, err := provider.ProvideDB(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-	client, err := provider.ProvideRedis(configConfig)
+	client, err := provider.ProvideRedis(cfg)
 	if err != nil {
 		return nil, err
 	}
-	mqClient, err := provider.ProvideMessageQueue(configConfig)
+	mqClient, err := provider.ProvideMessageQueue(cfg)
 	if err != nil {
 		return nil, err
 	}
-	storage, err := provider.ProvideStorage(configConfig)
+	storage, err := provider.ProvideStorage(cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -61,7 +60,7 @@ func initApp(ctx context.Context, loadResult *config.LoadResult, monitor *teleme
 	fileRepository := file.NewFileRepository(transactionManager)
 	uploaderRepository := file.NewUploaderRepository(transactionManager)
 	fileStorage := provider.ProvideFileStoragePort(storage)
-	filePolicy := provider.ProvideFilePolicyPort(configConfig)
+	filePolicy := provider.ProvideFilePolicyPort(cfg)
 	uploaderDomainService := decorator.NewUploaderDomainServiceWithTracing(fileRepository, uploaderRepository, fileStorage, filePolicy)
 	bus := provider.ProvideEventBus(mqClient)
 	eventPublisher := provider.ProvideEventPublisherPort(bus)
@@ -78,12 +77,12 @@ func initApp(ctx context.Context, loadResult *config.LoadResult, monitor *teleme
 	fileApplicationService := service3.NewFileApplicationService(fileDomainService)
 	fileService := service4.NewFileService(fileApplicationService)
 	serviceRegistry := grpc.NewServiceRegistry(fileService)
-	server := provider.ProvideHTTPServer(configConfig, handlerRegistry)
-	grpcServer := provider.ProvideGRPCServer(ctx, configConfig, serviceRegistry)
-	websocketServer := provider.ProvideWebSocketServer(configConfig, webSocket)
-	healthServer := provider.ProvideHealthServer(configConfig)
+	server := provider.ProvideHTTPServer(cfg, handlerRegistry)
+	grpcServer := provider.ProvideGRPCServer(ctx, cfg, serviceRegistry)
+	websocketServer := provider.ProvideWebSocketServer(cfg, webSocket)
+	healthServer := provider.ProvideHealthServer(cfg)
 	consumerService := provider.ProvideEventConsumerService(mqClient, logger)
-	eventServer := provider.ProvideEventServer(configConfig, consumerService, eventHandlerRegistry)
-	app := NewApp(configConfig, loadResult, monitor, logger, transactionManager, client, mqClient, storage, handlerRegistry, webSocket, eventHandlerRegistry, serviceRegistry, server, grpcServer, websocketServer, healthServer, bus, consumerService, eventServer)
+	eventServer := provider.ProvideEventServer(cfg, consumerService, eventHandlerRegistry)
+	app := NewApp(cfg, monitor, logger, transactionManager, client, mqClient, storage, handlerRegistry, webSocket, eventHandlerRegistry, serviceRegistry, server, grpcServer, websocketServer, healthServer, bus, consumerService, eventServer)
 	return app, nil
 }
