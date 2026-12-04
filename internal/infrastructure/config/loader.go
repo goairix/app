@@ -34,6 +34,13 @@ func decodeConfig(v *viper.Viper) (*Config, error) {
 		return nil, err
 	}
 
+	var gatewayConfig Gateway
+	gateway := section(v, "gateway")
+	gatewayBindEnv(gateway)
+	if err := gateway.Unmarshal(&gatewayConfig); err != nil {
+		return nil, err
+	}
+
 	var securityConfig Security
 	security := section(v, "security")
 	securityBindEnv(security)
@@ -105,6 +112,7 @@ func decodeConfig(v *viper.Viper) (*Config, error) {
 		ConfigCenter: configCenter,
 		App:          appConfig,
 		Server:       serverConfig,
+		Gateway:      gatewayConfig,
 		Security:     securityConfig,
 		Database:     databaseConfig,
 		Redis:        redisConfig,

@@ -2,7 +2,10 @@ package config
 
 import (
 	"os"
+	"strings"
 	"testing"
+
+	"github.com/spf13/viper"
 )
 
 func TestLoadPublishesServiceConfiguration(t *testing.T) {
@@ -33,5 +36,41 @@ func TestLoadPublishesServiceConfiguration(t *testing.T) {
 	}
 	if cc := cfg.ConfigCenter; cc == nil || cc.Type != "static" || cc.Etcd == nil || cc.Etcd.Key != "service" || len(cc.Etcd.Endpoints) != 2 {
 		t.Fatal("incorrect config center bootstrap")
+	}
+}
+
+func TestGatewayConfig(t *testing.T) {
+	for _, key := range []string{"GATEWAY_ENABLED", "GATEWAY_TYPE", "GATEWAY_ETCD_PREFIX"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	v := viper.New()
+	// A standalone deployment can omit the gateway section entirely.
+	cfg, err := decodeConfig(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Gateway.Enabled || cfg.Gateway.Type != "etcd" || cfg.Gateway.Etcd.Prefix != "/services/" {
+		t.Fatalf("unexpected gateway defaults: %+v", cfg.Gateway)
+	}
+	t.Setenv("GATEWAY_ENABLED", "true")
+	t.Setenv("GATEWAY_ETCD_ENDPOINTS", "first:2379,second:2379")
+	t.Setenv("GATEWAY_ETCD_USERNAME", "test-user")
+	t.Setenv("GATEWAY_ETCD_PASSWORD", "test-password")
+	t.Setenv("APP_VERSION", "release")
+	v.SetConfigType("yaml")
+	err = v.ReadConfig(strings.NewReader("app: {version: local}\ngateway: {type: etcd, etcd: {endpoints: [local:2379], prefix: /custom/}}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = decodeConfig(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	etcd := cfg.Gateway.Etcd
+	if !cfg.Gateway.Enabled || cfg.App.Version != "release" || etcd.Prefix != "/custom/" || etcd.Username != "test-user" || etcd.Password != "test-password" || strings.Join(etcd.Endpoints, ",") != "first:2379,second:2379" {
+		t.Fatal("gateway YAML or environment override was not decoded")
 	}
 }

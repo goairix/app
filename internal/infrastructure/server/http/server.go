@@ -3,10 +3,10 @@ package http
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -46,7 +46,10 @@ func (s *Server) IsEnabled() bool {
 
 // Addr 获取服务地址
 func (s *Server) Addr() string {
-	return fmt.Sprintf("%s:%d", s.config.Server.HTTP.Host, s.config.Server.HTTP.Port)
+	if s.httpServer != nil {
+		return s.httpServer.Addr
+	}
+	return net.JoinHostPort(s.config.Server.HTTP.Host, strconv.Itoa(s.config.Server.HTTP.Port))
 }
 
 func (s *Server) Name() string {
@@ -86,7 +89,7 @@ func (s *Server) Start() error {
 	// 创建http服务器
 	s.engine = engine
 	s.httpServer = &http.Server{
-		Addr:              fmt.Sprintf("%s:%d", s.config.Server.HTTP.Host, s.config.Server.HTTP.Port),
+		Addr:              listener.Addr().String(),
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 	}

@@ -13,6 +13,7 @@ const (
 // AppConfig 应用基本配置
 type AppConfig struct {
 	Name        string `mapstructure:"name"`
+	Version     string `mapstructure:"version"`
 	Environment string `mapstructure:"environment"`
 	Debug       bool   `mapstructure:"debug"`
 	Domain      string `mapstructure:"domain"`
@@ -27,6 +28,7 @@ type Security struct {
 
 func appBindEnv(v *viper.Viper) {
 	_ = v.BindEnv("name", "APP_NAME")
+	_ = v.BindEnv("version", "APP_VERSION")
 	_ = v.BindEnv("environment", "APP_ENV")
 	_ = v.BindEnv("debug", "APP_DEBUG")
 	_ = v.BindEnv("domain", "APP_DOMAIN")

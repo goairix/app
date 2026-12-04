@@ -10,9 +10,18 @@ import (
 // GetLocalIp 获取本机IP地址
 // @return string
 func GetLocalIp() string {
-	conn, err := net.Dial("udp", "8.8.8.8:80")
+	ip, err := OutboundIP()
 	if err != nil {
 		log.Fatal(err)
+	}
+	return ip
+}
+
+// OutboundIP asks the kernel which local IPv4 address it would use for outbound traffic.
+func OutboundIP() (string, error) {
+	conn, err := net.Dial("udp4", "8.8.8.8:80")
+	if err != nil {
+		return "", err
 	}
 	defer func() {
 		_ = conn.Close()
@@ -20,7 +29,7 @@ func GetLocalIp() string {
 
 	localAddr := conn.LocalAddr().(*net.UDPAddr)
 
-	return localAddr.IP.String()
+	return localAddr.IP.String(), nil
 }
 
 // Cartesian 计算矩阵笛卡尔积

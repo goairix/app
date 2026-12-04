@@ -12,6 +12,7 @@ config_center:
 # 应用配置
 app:
   name: app
+  version: ""  # 网关实例版本，留空时使用 monitor.service_version
   environment: development
   debug: true
   domain: "http://localhost:8080"
@@ -41,6 +42,16 @@ server:
 security:
   jwt:
     secret:
+
+# HTTP 服务网关注册
+gateway:
+  enabled: false
+  type: etcd
+  etcd:
+    endpoints: ["127.0.0.1:2379"]
+    prefix: "/services/"
+    username: ""
+    password: ""
 
 # 数据库配置
 database:

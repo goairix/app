@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/goairix/app/internal/di"
+	"github.com/goairix/app/internal/di/provider"
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
 	"github.com/goairix/app/internal/infrastructure/server"
 )
@@ -36,6 +37,14 @@ func run(ctx context.Context) (err error) {
 		}
 		started = append(started, svc)
 		logger.Info(ctx, svc.Name()+" 服务已启动", logger.AddField("addr", svc.Addr()))
+	}
+	registry, err := provider.RegisterGateway(ctx, app.Config, app.HTTPServer.Addr())
+	if err != nil {
+		return fmt.Errorf("网关注册失败: %w", err)
+	}
+	if registry != nil {
+		// Withdraw the instance before the deferred server shutdown starts.
+		defer func() { err = errors.Join(err, registry.Close()) }()
 	}
 	select {
 	case err := <-app.GRPCServer.ServeError():
