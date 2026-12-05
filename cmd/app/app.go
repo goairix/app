@@ -58,7 +58,9 @@ func run(ctx context.Context) (err error) {
 		started = append(started, svc)
 		switch svc {
 		case app.HTTPServer:
-			err = publishWhenReady(runCtx, stop, svc.Name(), app.HTTPServer.Serving(), func(ctx context.Context) error { return pubs.PublishHTTP(ctx, svc.Addr()) })
+			err = publishWhenReady(runCtx, stop, svc.Name(), app.HTTPServer.Serving(), func(ctx context.Context) error {
+				return pubs.PublishHTTP(ctx, svc.Addr())
+			})
 		case app.GRPCServer:
 			err = publishWhenReady(runCtx, stop, svc.Name(), app.GRPCServer.Serving(), func(ctx context.Context) error {
 				return pubs.PublishGRPC(ctx, svc.Addr(), app.GRPCServer.Services(), nil)
