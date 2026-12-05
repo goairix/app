@@ -119,8 +119,8 @@ github.com/goairix/config/source/etcd v0.1.0 h1:QECVLa4HQzsQHThxH9X2FOHQRQNZV/bZ
 github.com/goairix/config/source/etcd v0.1.0/go.mod h1:y5pJVrFg8RgA+UjID5gGQQZfysveva8APrFIBgO/wW8=
 github.com/goairix/fs v0.3.12 h1:v6DtUmujmflwuXUuXjw/O5RM+dvh6TKmn0NTGIUjw7U=
 github.com/goairix/fs v0.3.12/go.mod h1:Ju8sAM/0gxKDd9lGimKBsffCqY3En+G2Uf+d9Uu+62I=
-github.com/goairix/gateway/sdk v0.2.0 h1:fcRqtC22Qv+O5uP0SYNjKjzyHDUU8twNj3P/ELUlb+M=
-github.com/goairix/gateway/sdk v0.2.0/go.mod h1:RyVsOJWqmbHa8jUD7zHWItL/b7yiuo2l944eCn9GkWw=
+github.com/goairix/gateway/sdk v0.3.0 h1:h1LuIyvArK9L9fOOp3Fw5jTOuXRsZrH+oVzOxqiAmok=
+github.com/goairix/gateway/sdk v0.3.0/go.mod h1:uJAMt1QNJEwO1pktTJ6+BpM0RxjNQECga0xJ9x0xCDw=
 github.com/goairix/mq/adapters/memory/v2 v2.0.0 h1:1jL7sELjcO0t6ocBf3MNGuB19jqoTtiOdN2g+q1wPUE=
 github.com/goairix/mq/adapters/memory/v2 v2.0.0/go.mod h1:BCQKR4s77jnRSFm5aI0XzcZ2Q2wNxMqBXJmkcHHRKFQ=
 github.com/goairix/mq/adapters/rabbitmq/v2 v2.0.0 h1:6pOB9hkifqnRQi+dWQtz6VTJKP9OzqtTFtNZmC0JdcE=
