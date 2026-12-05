@@ -51,6 +51,7 @@ GOTOOLCHAIN=auto GOWORK=off make lint
 
 ## Git 规范
 
-- 小步提交。每完成一个可独立验证的改动，验证通过后立即提交。每个提交聚焦一个目的，相关实现、测试和生成文件一起提交。较大任务按此原则拆分，多个任务分别提交。
+- 主动提交。代理完成任务并验证通过后，必须在汇报前自行提交本次改动，无需等待用户提醒或再次确认。
+- 小步提交。较大任务按可独立验证的改动拆分，每一步验证通过后立即提交。每个提交聚焦一个目的，相关实现、测试和生成文件一起提交，多个任务分别提交。
 - 提交检查和提交信息格式以 `scripts/hooks/pre-commit` 和 `scripts/hooks/commit-msg` 为准。用 `make install-hooks` 安装钩子。提交标题写清本次改动，例如 `fix(config): preserve snapshot on reload failure`。
 - 需要创建开发分支时，按 `{feat|bugfix|hotfix}/功能描述` 命名。新功能用 `feat/`，常规缺陷修复用 `bugfix/`，紧急修复用 `hotfix/`，例如 `bugfix/config-reload-race`。
