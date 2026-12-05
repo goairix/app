@@ -5,13 +5,14 @@ import (
 	"os"
 	"time"
 
-	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/observability/otelzap"
 	rotateLogs "github.com/lestrrat-go/file-rotatelogs"
 	"go.opentelemetry.io/otel"
 	otellog "go.opentelemetry.io/otel/log"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+
+	"github.com/goairix/app/internal/infrastructure/config"
 )
 
 const logFileExt = ".log"
@@ -48,7 +49,13 @@ func newZapLogger(cfg *config.Config, exportLogs bool) (*zap.Logger, func() erro
 	if exportLogs {
 		provider = otel.GetLoggerProvider()
 	}
-	return otelzap.New(local, "github.com/goairix/app", provider, zap.AddCaller(), zap.AddStacktrace(zap.WarnLevel)), fileWriter.Close, nil
+	return otelzap.New(
+		local,
+		"github.com/goairix/app",
+		provider,
+		zap.AddCaller(),
+		zap.AddStacktrace(zap.WarnLevel),
+	), fileWriter.Close, nil
 }
 
 func logFileWriter(name string) (io.WriteCloser, error) {

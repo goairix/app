@@ -4,10 +4,11 @@ import (
 	"context"
 	"log"
 
-	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/observability/otelzap"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
+
+	"github.com/goairix/app/internal/infrastructure/config"
 )
 
 type logger struct {
@@ -23,11 +24,17 @@ type Field struct {
 
 // ErrorField 错误堆栈
 func ErrorField(err error) Field {
-	return Field{Key: "error_field", Value: err}
+	return Field{
+		Key:   "error_field",
+		Value: err,
+	}
 }
 
 func AddField(key string, value any) Field {
-	return Field{Key: key, Value: value}
+	return Field{
+		Key:   key,
+		Value: value,
+	}
 }
 
 func ZapLogger() *zap.Logger {
@@ -43,7 +50,11 @@ func InitLogger(cfg *config.Config) (func() error, error) {
 	if err != nil {
 		return nil, err
 	}
-	_logger = &logger{raw: raw, caller: raw.WithOptions(zap.AddCallerSkip(2)), exportLogs: exportLogs}
+	_logger = &logger{
+		raw:        raw,
+		caller:     raw.WithOptions(zap.AddCallerSkip(2)),
+		exportLogs: exportLogs,
+	}
 	return closeLog, nil
 }
 
@@ -53,7 +64,12 @@ func (l *logger) log(ctx context.Context, level zapcore.Level, message string, f
 		if level == zapcore.FatalLevel {
 			log.Fatalf("[FATAL] %s %v", message, fieldsToArgs(fields))
 		}
-		log.Printf("[%s] %s %v", level.CapitalString(), message, fieldsToArgs(fields))
+		log.Printf(
+			"[%s] %s %v",
+			level.CapitalString(),
+			message,
+			fieldsToArgs(fields),
+		)
 		return
 	}
 

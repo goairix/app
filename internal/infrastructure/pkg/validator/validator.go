@@ -40,13 +40,19 @@ func IsEmail(value string) bool {
 
 // IsUrl 判断是否为网址
 func IsUrl(value string) bool {
-	result, _ := regexp.MatchString(`^(http|https):\/\/(\w+:{0,1}\w*@)?(\S+)(:[0-9]+)?(\/|\/([\w#!:.?+=&%@!\-\/]))?$`, value)
+	result, _ := regexp.MatchString(
+		`^(http|https):\/\/(\w+:{0,1}\w*@)?(\S+)(:[0-9]+)?(\/|\/([\w#!:.?+=&%@!\-\/]))?$`,
+		value,
+	)
 	return result
 }
 
 // IsSSLUrl 判断是否为https链接
 func IsSSLUrl(value string) bool {
-	result, _ := regexp.MatchString(`^https:\/\/(\w+:{0,1}\w*@)?(\S+)(:[0-9]+)?(\/|\/([\w#!:.?+=&%@!\-\/]))?$`, value)
+	result, _ := regexp.MatchString(
+		`^https:\/\/(\w+:{0,1}\w*@)?(\S+)(:[0-9]+)?(\/|\/([\w#!:.?+=&%@!\-\/]))?$`,
+		value,
+	)
 	return result
 }
 
@@ -75,7 +81,10 @@ func IsBankCard(value string) bool {
 
 // IsDate 是否为日期(年-月-日)
 func IsDate(value string) bool {
-	result, _ := regexp.MatchString(`^(\d{4}|\d{2})-((0?([1-9]))|(1[0-2]))-((0?[1-9])|([12]([0-9]))|(3[0|1]))$`, value)
+	result, _ := regexp.MatchString(
+		`^(\d{4}|\d{2})-((0?([1-9]))|(1[0-2]))-((0?[1-9])|([12]([0-9]))|(3[0|1]))$`,
+		value,
+	)
 	return result
 }
 

@@ -34,16 +34,34 @@ func TestZapOutputs(t *testing.T) {
 		export     bool
 		wantExport bool
 	}{
-		{"local", nil, false, false},
-		{"dual", nil, true, true},
-		{"disabled monitor with configured exporter", new(false), true, false},
+		{
+			"local",
+			nil,
+			false,
+			false,
+		},
+		{
+			"dual",
+			nil,
+			true,
+			true,
+		},
+		{
+			"disabled monitor with configured exporter",
+			new(false),
+			true,
+			false,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			// Keep a live provider even when export is off to check the app's switch.
 			rec := &flushRecorder{Recorder: logtest.NewRecorder()}
 			otel.SetLoggerProvider(rec)
-			cfg := &config.Config{App: config.AppConfig{Name: "orders", Debug: true}}
+			cfg := &config.Config{App: config.AppConfig{
+				Name:  "orders",
+				Debug: true,
+			}}
 			cfg.Monitor.Enabled = tc.monitor
 			cfg.Monitor.Log.OtlpEnabled = tc.export
 			closeLog, err := logger.InitLogger(cfg)
@@ -51,7 +69,11 @@ func TestZapOutputs(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, closeLog()) })
 			raw := logger.ZapLogger().Named("worker").With(zap.Int("worker_id", 7))
 			raw.Debug("worker ready")
-			require.PanicsWithValue(t, "worker panic", func() { logger.Panic(t.Context(), "worker panic") })
+			require.PanicsWithValue(
+				t,
+				"worker panic",
+				func() { logger.Panic(t.Context(), "worker panic") },
+			)
 
 			data, err := os.ReadFile(filepath.Join(config.LogPath, "orders.log"))
 			require.NoError(t, err)

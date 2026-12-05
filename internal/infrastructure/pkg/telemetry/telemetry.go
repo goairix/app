@@ -25,11 +25,30 @@ func InitMonitor(ctx context.Context, cfg *config.Config) (*Monitor, error) {
 	if !m.IsEnabled() {
 		return nil, nil
 	}
-	service := observability.Service{Name: resource.ServiceName(cfg), Version: m.ServiceVersion, Environment: cfg.App.Environment}
-	r, err := observability.New(ctx, service,
-		ottrace.New(ottrace.Config{Enabled: m.Tracer.OtlpEnabled, Endpoint: m.Tracer.OtlpEndpoint, Protocol: m.Tracer.OtlpProtocol}),
-		otmetrics.New(otmetrics.Config{Enabled: m.Metrics.OtlpEnabled, Endpoint: m.Metrics.OtlpEndpoint, Protocol: m.Metrics.OtlpProtocol, Interval: m.Metrics.OtlpInterval}),
-		otlog.New(otlog.Config{Enabled: m.Log.OtlpEnabled, Endpoint: m.Log.OtlpEndpoint, Protocol: m.Log.OtlpProtocol}),
+	service := observability.Service{
+		Name:        resource.ServiceName(cfg),
+		Version:     m.ServiceVersion,
+		Environment: cfg.App.Environment,
+	}
+	r, err := observability.New(
+		ctx,
+		service,
+		ottrace.New(ottrace.Config{
+			Enabled:  m.Tracer.OtlpEnabled,
+			Endpoint: m.Tracer.OtlpEndpoint,
+			Protocol: m.Tracer.OtlpProtocol,
+		}),
+		otmetrics.New(otmetrics.Config{
+			Enabled:  m.Metrics.OtlpEnabled,
+			Endpoint: m.Metrics.OtlpEndpoint,
+			Protocol: m.Metrics.OtlpProtocol,
+			Interval: m.Metrics.OtlpInterval,
+		}),
+		otlog.New(otlog.Config{
+			Enabled:  m.Log.OtlpEnabled,
+			Endpoint: m.Log.OtlpEndpoint,
+			Protocol: m.Log.OtlpProtocol,
+		}),
 	)
 	if err != nil {
 		return nil, err
@@ -37,7 +56,9 @@ func InitMonitor(ctx context.Context, cfg *config.Config) (*Monitor, error) {
 	otel.SetTracerProvider(r.TracerProvider)
 	otel.SetMeterProvider(r.MeterProvider)
 	otel.SetLoggerProvider(r.LoggerProvider)
-	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}))
+	otel.SetTextMapPropagator(
+		propagation.NewCompositeTextMapPropagator(propagation.TraceContext{}, propagation.Baggage{}),
+	)
 	trace.SetTracer(r.TracerProvider.Tracer(service.Name, oteltrace.WithInstrumentationVersion(service.Version)))
 	metrics.SetMeter(r.MeterProvider.Meter(cfg.App.Name))
 	return r, nil

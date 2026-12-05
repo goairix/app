@@ -84,7 +84,39 @@ func HideRealName(realName, symbol string) string {
 var weightedFactors = []int64{1, 3, 9, 27, 19, 26, 16, 17, 20, 29, 25, 13, 8, 24, 10, 30, 28}
 
 // availableString 可用字符，去掉了I,O,S,V,Z等字符
-var availableString = []string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "A", "B", "C", "D", "E", "F", "G", "H", "J", "K", "L", "M", "N", "P", "Q", "R", "T", "U", "W", "X", "Y"}
+var availableString = []string{
+	"0",
+	"1",
+	"2",
+	"3",
+	"4",
+	"5",
+	"6",
+	"7",
+	"8",
+	"9",
+	"A",
+	"B",
+	"C",
+	"D",
+	"E",
+	"F",
+	"G",
+	"H",
+	"J",
+	"K",
+	"L",
+	"M",
+	"N",
+	"P",
+	"Q",
+	"R",
+	"T",
+	"U",
+	"W",
+	"X",
+	"Y",
+}
 
 // CompanyCreditCodeCheck 企业统一社会信用代码有效性验证
 func CompanyCreditCodeCheck(creditCode string) bool {

@@ -16,7 +16,9 @@ func RandAreaNum(min, max int) int {
 }
 
 // BigNumberThousandFormat 大数千分位分割格式化
-func BigNumberThousandFormat[T ~uint | ~uint16 | ~uint32 | ~uint64 | int | int16 | int32 | int64 | float32 | float64](num T) string {
+func BigNumberThousandFormat[T ~uint | ~uint16 | ~uint32 | ~uint64 | int | int16 | int32 | int64 | float32 | float64](
+	num T,
+) string {
 	printer := message.NewPrinter(language.English)
 	return printer.Sprintf("%d", num)
 }

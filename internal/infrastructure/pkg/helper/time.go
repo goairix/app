@@ -22,7 +22,16 @@ func LastDayOfMonth(t time.Time) time.Time {
 	t = t.Local()
 	year := t.Year()
 	month := int(t.Month())
-	lastDay := time.Date(year, time.Month(month+1), 0, 23, 59, 59, 0, time.Local).Add(-time.Nanosecond)
+	lastDay := time.Date(
+		year,
+		time.Month(month+1),
+		0,
+		23,
+		59,
+		59,
+		0,
+		time.Local,
+	).Add(-time.Nanosecond)
 	return lastDay
 }
 

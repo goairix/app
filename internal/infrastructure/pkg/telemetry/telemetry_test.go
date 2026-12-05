@@ -17,11 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goairix/app/internal/infrastructure/config"
-	"github.com/goairix/app/internal/infrastructure/pkg/logger"
-	"github.com/goairix/app/internal/infrastructure/pkg/telemetry"
-	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/metrics"
-	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	logpb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
@@ -30,6 +25,12 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
+
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/metrics"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
 
 func TestDisabledMonitorIgnoresConfiguredExporters(t *testing.T) {
@@ -48,7 +49,8 @@ func TestConfiguredTransports(t *testing.T) {
 	t.Cleanup(func() { config.Publish(previous) })
 	// Each endpoint verifies both the service resource and the application payload.
 	check := func(body []byte, signal string) {
-		if !bytes.Contains(body, []byte("checkout-service")) || !bytes.Contains(body, []byte("checkout."+signal)) {
+		if !bytes.Contains(body, []byte("checkout-service")) ||
+			!bytes.Contains(body, []byte("checkout."+signal)) {
 			t.Errorf("missing service or %s payload", signal)
 		}
 	}
@@ -73,7 +75,12 @@ func TestConfiguredTransports(t *testing.T) {
 	}))
 	defer httpServer.Close()
 
-	g := grpc.NewServer(grpc.UnaryInterceptor(func(_ context.Context, req any, _ *grpc.UnaryServerInfo, _ grpc.UnaryHandler) (any, error) {
+	g := grpc.NewServer(grpc.UnaryInterceptor(func(
+		_ context.Context,
+		req any,
+		_ *grpc.UnaryServerInfo,
+		_ grpc.UnaryHandler,
+	) (any, error) {
 		var signal string
 		switch v := req.(type) {
 		case *tracepb.ExportTraceServiceRequest:
@@ -110,9 +117,24 @@ func TestConfiguredTransports(t *testing.T) {
 		name, protocol, endpoint string
 		grpcMetrics              bool
 	}{
-		{"default HTTP", "", httpServer.URL, false},
-		{"gRPC", "grpc", "http://" + l.Addr().String(), false},
-		{"metrics environment override", "http/protobuf", httpServer.URL, true},
+		{
+			"default HTTP",
+			"",
+			httpServer.URL,
+			false,
+		},
+		{
+			"gRPC",
+			"grpc",
+			"http://" + l.Addr().String(),
+			false,
+		},
+		{
+			"metrics environment override",
+			"http/protobuf",
+			httpServer.URL,
+			true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
@@ -123,7 +145,12 @@ func TestConfiguredTransports(t *testing.T) {
 			var settings strings.Builder
 			settings.WriteString("app:\n  name: checkout-service\nmonitor:\n")
 			for _, signal := range []string{"tracer", "metrics", "log"} {
-				fmt.Fprintf(&settings, "  %s:\n    otlp_enabled: true\n    otlp_endpoint: %s\n", signal, tc.endpoint)
+				fmt.Fprintf(
+					&settings,
+					"  %s:\n    otlp_enabled: true\n    otlp_endpoint: %s\n",
+					signal,
+					tc.endpoint,
+				)
 				if tc.protocol != "" {
 					fmt.Fprintf(&settings, "    otlp_protocol: %s\n", tc.protocol)
 				}

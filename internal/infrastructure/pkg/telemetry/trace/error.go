@@ -19,11 +19,14 @@ func Error(err error, span trace.Span) {
 			attribute.Int64("error.line", int64(line)),
 		)
 
-		span.AddEvent("Error occurred", trace.WithAttributes(
-			attribute.String("error.message", err.Error()),
-			attribute.String("error.file", file),
-			attribute.Int64("error.line", int64(line)),
-		))
+		span.AddEvent(
+			"Error occurred",
+			trace.WithAttributes(
+				attribute.String("error.message", err.Error()),
+				attribute.String("error.file", file),
+				attribute.Int64("error.line", int64(line)),
+			),
+		)
 
 		span.SetStatus(codes.Error, err.Error())
 	}

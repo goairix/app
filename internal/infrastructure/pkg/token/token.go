@@ -127,9 +127,13 @@ func VerifyToken(token string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	jwtToken, err := jwt.Parse(token, func(_ *jwt.Token) (any, error) {
-		return key, nil
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithJSONNumber(), jwt.WithExpirationRequired())
+	jwtToken, err := jwt.Parse(
+		token,
+		func(_ *jwt.Token) (any, error) { return key, nil },
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithJSONNumber(),
+		jwt.WithExpirationRequired(),
+	)
 	if err != nil {
 		log.Printf("%+v", err)
 		errMsg := "token错误"

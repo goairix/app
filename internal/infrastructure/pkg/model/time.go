@@ -120,7 +120,16 @@ type TimeOnly struct {
 // NewTimeOnly 创建 TimeOnly 实例
 func NewTimeOnly(hour, minute, second int) TimeOnly {
 	return TimeOnly{
-		Time: time.Date(0, 1, 1, hour, minute, second, 0, time.UTC),
+		Time: time.Date(
+			0,
+			1,
+			1,
+			hour,
+			minute,
+			second,
+			0,
+			time.UTC,
+		),
 	}
 }
 
