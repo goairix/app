@@ -162,6 +162,13 @@ message_queue:
     password: guest
     vhost: /
 
+# 出站 gRPC 目标按业务声明装配，共用下方 etcd.grpc 服务发现配置。
+grpc_client:
+  targets: {}
+  # targets:
+  #   user: {mode: discovery, service_name: example-user.HelloService}
+  #   file: {mode: fixed, address: "127.0.0.1:19091"}
+
 # ETCD配置
 etcd:
   grpc:

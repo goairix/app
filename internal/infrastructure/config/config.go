@@ -33,6 +33,7 @@ type ConfigCenterConfig struct {
 type Config struct {
 	ConfigCenter *ConfigCenterConfig `mapstructure:"config_center,omitempty"`
 	App          AppConfig           `mapstructure:"app"`
+	GRPCClient   GRPCClient          `mapstructure:"grpc_client"`
 	Gateway      Gateway             `mapstructure:"gateway"`
 	Server       Server              `mapstructure:"server"`
 	Security     Security            `mapstructure:"security"`

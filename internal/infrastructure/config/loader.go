@@ -34,6 +34,11 @@ func decodeConfig(v *viper.Viper) (*Config, error) {
 		return nil, err
 	}
 
+	var grpcClientConfig GRPCClient
+	if err := section(v, "grpc_client").Unmarshal(&grpcClientConfig); err != nil {
+		return nil, err
+	}
+
 	var gatewayConfig Gateway
 	gateway := section(v, "gateway")
 	gatewayBindEnv(gateway)
@@ -112,6 +117,7 @@ func decodeConfig(v *viper.Viper) (*Config, error) {
 		ConfigCenter: configCenter,
 		App:          appConfig,
 		Server:       serverConfig,
+		GRPCClient:   grpcClientConfig,
 		Gateway:      gatewayConfig,
 		Security:     securityConfig,
 		Database:     databaseConfig,
