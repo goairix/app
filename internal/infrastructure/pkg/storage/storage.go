@@ -3,6 +3,7 @@ package storage
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/goairix/fs"
@@ -69,10 +70,17 @@ func generateStorageDriver(cfg Config) (fs.FileSystem, error) {
 	var err error
 	switch cfg.Driver {
 	case "local":
-		driver, err = local.New(local.Config{
-			RootPath:         cfg.Local.RootPath,
-			MultipartStorage: cfg.Local.MultipartStorage,
-		})
+		state := cfg.Local.MultipartStorage
+		if state == nil {
+			state, err = local.NewFileMultipartStorage(filepath.Join(cfg.Local.RootPath, ".multipart"))
+			if err != nil {
+				return nil, err
+			}
+		}
+		driver, err = local.New(local.Config{RootPath: cfg.Local.RootPath, MultipartStorage: state})
+		if err == nil {
+			driver = &localMultipartFS{FileSystem: driver, uploads: localUploads{Uploader: driver.Uploader(), files: driver, state: state}}
+		}
 	case "minio":
 		endpoint := cfg.Minio.Endpoint
 		if cfg.Minio.WithInternalEndpoint {

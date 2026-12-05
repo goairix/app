@@ -3,7 +3,7 @@ package storage
 import (
 	"context"
 	"errors"
-	"fmt"
+	"os"
 
 	"github.com/bytedance/sonic"
 	"github.com/goairix/fs/driver/local"
@@ -39,7 +39,7 @@ func (s *RedisMultipartStorage) Get(uploadID string) (*local.MultipartUpload, er
 	data, err := s.client.Get(context.Background(), s.getKey(uploadID)).Bytes()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
-			return nil, fmt.Errorf("upload ID not found")
+			return nil, os.ErrNotExist
 		}
 		return nil, err
 	}

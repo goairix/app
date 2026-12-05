@@ -2,7 +2,14 @@ package file
 
 import (
 	"context"
+	"errors"
 	"io"
+
+	"github.com/aliyun/aliyun-oss-go-sdk/oss"
+	"github.com/aws/smithy-go"
+	"github.com/huaweicloud/huaweicloud-sdk-go-obs/obs"
+	"github.com/minio/minio-go/v7"
+	cos "github.com/tencentyun/cos-go-sdk-v5"
 
 	"github.com/goairix/fs"
 
@@ -33,7 +40,37 @@ func (adapter *StorageAdapter) InitMultipartUpload(ctx context.Context, path str
 }
 
 func (adapter *StorageAdapter) AbortMultipartUpload(ctx context.Context, path, uploadId string) error {
-	return adapter.st.FileSystem().Uploader().AbortMultipartUpload(ctx, path, uploadId)
+	err := adapter.st.FileSystem().Uploader().AbortMultipartUpload(ctx, path, uploadId)
+	if uploadAlreadyAborted(err) {
+		return nil
+	}
+	return err
+}
+
+// uploadAlreadyAborted recognizes the provider's session-specific result. A missing
+// bucket or an unavailable backend must preserve the SQL record for retry.
+func uploadAlreadyAborted(err error) bool {
+	const missing = "NoSuchUpload"
+	for err != nil {
+		switch e := err.(type) {
+		case smithy.APIError:
+			return e.ErrorCode() == missing
+		case oss.ServiceError:
+			return e.Code == missing
+		case obs.ObsError:
+			return e.Code == missing
+		case minio.ErrorResponse:
+			return e.Code == missing
+		case *cos.ErrorResponse:
+			return e.Code == missing
+		case *cos.RetryError:
+			if len(e.Errs) > 0 {
+				return uploadAlreadyAborted(e.Errs[len(e.Errs)-1])
+			}
+		}
+		err = errors.Unwrap(err)
+	}
+	return false
 }
 
 func (adapter *StorageAdapter) UploadPart(ctx context.Context, path, uploadId string, partNumber int, r io.Reader) (string, error) {
