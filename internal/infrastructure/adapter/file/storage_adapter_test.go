@@ -22,6 +22,12 @@ func TestRepeatedCloudAbort(t *testing.T) {
 	} {
 		require.True(t, uploadAlreadyAborted(err))
 	}
+	missing := fmt.Errorf("abort: %w", minio.ErrorResponse{Code: "NoSuchUpload"})
+	outage := errors.New("storage unavailable")
+	require.True(t, uploadAlreadyAborted(missing))
+	require.False(t, uploadAlreadyAborted(fmt.Errorf("abort: %w", errors.Join(missing, outage))))
+	require.True(t, uploadAlreadyAborted(&cos.RetryError{Errs: []error{outage, missing}}))
+	require.False(t, uploadAlreadyAborted(&cos.RetryError{Errs: []error{missing, outage}}))
 	require.False(t, uploadAlreadyAborted(errors.New("NoSuchUpload in a proxy message")))
 	require.False(t, uploadAlreadyAborted(fmt.Errorf("bucket: %w", minio.ErrorResponse{Code: "NoSuchBucket"})))
 }

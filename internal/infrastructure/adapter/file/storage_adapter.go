@@ -7,11 +7,10 @@ import (
 
 	"github.com/aliyun/aliyun-oss-go-sdk/oss"
 	"github.com/aws/smithy-go"
+	"github.com/goairix/fs"
 	"github.com/huaweicloud/huaweicloud-sdk-go-obs/obs"
 	"github.com/minio/minio-go/v7"
 	cos "github.com/tencentyun/cos-go-sdk-v5"
-
-	"github.com/goairix/fs"
 
 	domainModel "github.com/goairix/app/internal/domain/file/model"
 	domainPort "github.com/goairix/app/internal/domain/file/port"
@@ -32,11 +31,24 @@ func (adapter *StorageAdapter) TypeByExtension(filePath string) string {
 }
 
 func (adapter *StorageAdapter) Upload(ctx context.Context, path string, r io.Reader, contentType string) error {
-	return adapter.st.FileSystem().Uploader().Upload(ctx, path, r, fs.WithContentType(contentType))
+	return adapter.st.FileSystem().Uploader().Upload(
+		ctx,
+		path,
+		r,
+		fs.WithContentType(contentType),
+	)
 }
 
-func (adapter *StorageAdapter) InitMultipartUpload(ctx context.Context, path string, contentType string) (string, error) {
-	return adapter.st.FileSystem().Uploader().InitMultipartUpload(ctx, path, fs.WithContentType(contentType))
+func (adapter *StorageAdapter) InitMultipartUpload(
+	ctx context.Context,
+	path string,
+	contentType string,
+) (string, error) {
+	return adapter.st.FileSystem().Uploader().InitMultipartUpload(
+		ctx,
+		path,
+		fs.WithContentType(contentType),
+	)
 }
 
 func (adapter *StorageAdapter) AbortMultipartUpload(ctx context.Context, path, uploadId string) error {
@@ -51,6 +63,7 @@ func (adapter *StorageAdapter) AbortMultipartUpload(ctx context.Context, path, u
 // bucket or an unavailable backend must preserve the SQL record for retry.
 func uploadAlreadyAborted(err error) bool {
 	const missing = "NoSuchUpload"
+	// Match one cause at a time so a joined NoSuchUpload cannot hide another failure.
 	for err != nil {
 		switch e := err.(type) {
 		case smithy.APIError:
@@ -73,20 +86,45 @@ func uploadAlreadyAborted(err error) bool {
 	return false
 }
 
-func (adapter *StorageAdapter) UploadPart(ctx context.Context, path, uploadId string, partNumber int, r io.Reader) (string, error) {
-	return adapter.st.FileSystem().Uploader().UploadPart(ctx, path, uploadId, partNumber, r)
+func (adapter *StorageAdapter) UploadPart(
+	ctx context.Context,
+	path string,
+	uploadId string,
+	partNumber int,
+	r io.Reader,
+) (string, error) {
+	return adapter.st.FileSystem().Uploader().UploadPart(
+		ctx,
+		path,
+		uploadId,
+		partNumber,
+		r,
+	)
 }
 
-func (adapter *StorageAdapter) CompleteMultipartUpload(ctx context.Context, path, uploadId string, parts []domainModel.Part) error {
+func (adapter *StorageAdapter) CompleteMultipartUpload(
+	ctx context.Context,
+	path string,
+	uploadId string,
+	parts []domainModel.Part,
+) error {
 	// 适配 domain.Part 到 fs.MultipartPart
 	fsParts := make([]fs.MultipartPart, 0, len(parts))
 	for _, p := range parts {
-		fsParts = append(fsParts, fs.MultipartPart{PartNumber: p.PartNumber, ETag: p.ETag, Size: p.Size})
+		fsParts = append(fsParts, fs.MultipartPart{
+			PartNumber: p.PartNumber,
+			ETag:       p.ETag,
+			Size:       p.Size,
+		})
 	}
 	return adapter.st.FileSystem().Uploader().CompleteMultipartUpload(ctx, path, uploadId, fsParts)
 }
 
-func (adapter *StorageAdapter) ListUploadedParts(ctx context.Context, path, uploadId string) ([]domainModel.Part, error) {
+func (adapter *StorageAdapter) ListUploadedParts(
+	ctx context.Context,
+	path string,
+	uploadId string,
+) ([]domainModel.Part, error) {
 	fsParts, err := adapter.st.FileSystem().Uploader().ListUploadedParts(ctx, path, uploadId)
 	if err != nil {
 		return nil, err
