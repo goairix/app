@@ -19,7 +19,12 @@ var upgrader = websocket.Upgrader{
 
 // Serve authenticates before upgrading, and owns the connection until its reader,
 // writer and any active speech stream have stopped.
-func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, authenticate func(*http.Request) (string, error), handler MessageHandler) {
+func (h *Hub) Serve(
+	w http.ResponseWriter,
+	r *http.Request,
+	authenticate func(*http.Request) (string, error),
+	handler MessageHandler,
+) {
 	h.mu.Lock()
 	if h.stopped {
 		h.mu.Unlock()
@@ -68,7 +73,12 @@ func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, authenticate func(*h
 	if h.connectionsTotal != nil {
 		h.connectionsTotal.Add(ctx, 1)
 	}
-	logger.Debug(ctx, "websocket.connection", logger.AddField("client_id", c.clientID), logger.AddField("user_id", userID))
+	logger.Debug(
+		ctx,
+		"websocket.connection",
+		logger.AddField("client_id", c.clientID),
+		logger.AddField("user_id", userID),
+	)
 	written := make(chan struct{})
 	go func() {
 		defer close(written)

@@ -86,7 +86,11 @@ func TestLoginReadsSessionWithOriginalRedisAndPrefix(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "wx-user", openID)
 	require.Equal(t, "union-id", unionID)
-	require.Equal(t, []string{"original:user:wx:login:code:issued-code", "wx:mini_program_session_key:session-id"}, client.readKeys)
+	require.Equal(
+		t,
+		[]string{"original:user:wx:login:code:issued-code", "wx:mini_program_session_key:session-id"},
+		client.readKeys,
+	)
 }
 
 func TestSessionAndIndexBothExpire(t *testing.T) {
@@ -99,7 +103,11 @@ func TestSessionAndIndexBothExpire(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	key := "test:wx:" + uuid.NewString()
 	login := NewLogin(client, "")
-	session := &auth.Session{OpenID: "open", UnionID: "union", SessionKey: "session"}
+	session := &auth.Session{
+		OpenID:     "open",
+		UnionID:    "union",
+		SessionKey: "session",
+	}
 	require.NoError(t, login.cacheSession(ctx, key, session))
 	id, err := client.Get(ctx, key).Result()
 	require.NoError(t, err)

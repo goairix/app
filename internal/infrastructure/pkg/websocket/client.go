@@ -47,7 +47,11 @@ func (c *Client) readMessage() {
 			return
 		}
 		if c.hub.messagesReceivedTotal != nil {
-			c.hub.messagesReceivedTotal.Add(ctx, 1, metric.WithAttributes(attribute.Int("message_type", typ)))
+			c.hub.messagesReceivedTotal.Add(
+				ctx,
+				1,
+				metric.WithAttributes(attribute.Int("message_type", typ)),
+			)
 		}
 		span.SetAttributes(attribute.Int("ws.message.type", typ), attribute.Int("ws.message.size", len(data)))
 		handle := c.handler.Text
@@ -68,7 +72,11 @@ func (c *Client) readMessage() {
 
 func (c *Client) recordError(label string) {
 	if c.hub.errorsTotal != nil {
-		c.hub.errorsTotal.Add(c.ctx, 1, metric.WithAttributes(attribute.String("type", label)))
+		c.hub.errorsTotal.Add(
+			c.ctx,
+			1,
+			metric.WithAttributes(attribute.String("type", label)),
+		)
 	}
 }
 

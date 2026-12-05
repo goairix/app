@@ -27,7 +27,10 @@ type Login struct {
 
 // NewLogin 为微信换码和手机号查询绑定缓存，SDK 凭据在请求时读取。
 func NewLogin(client redis.UniversalClient, keyPrefix string) *Login {
-	return &Login{client: client, keyPrefix: keyPrefix}
+	return &Login{
+		client:    client,
+		keyPrefix: keyPrefix,
+	}
 }
 
 // miniProgram 返回微信小程序 SDK 客户端。
@@ -83,7 +86,11 @@ func (l *Login) IDsByCode(ctx context.Context, code string) (openID, unionID str
 
 	if err := l.cacheSession(ctx, cacheKey, session); err != nil {
 		// 换码已成功，缓存写入失败时仍交付本次已验证的身份。
-		logger.Warn(ctx, "微信登录会话缓存写入失败", logger.ErrorField(err))
+		logger.Warn(
+			ctx,
+			"微信登录会话缓存写入失败",
+			logger.ErrorField(err),
+		)
 	}
 	return session.OpenID, session.UnionID, nil
 }
@@ -94,7 +101,16 @@ func (l *Login) cacheSession(ctx context.Context, cacheKey string, session *auth
 	id := uuid.NewString()
 	key := "wx:mini_program_session_key:" + id
 	_, err := l.client.TxPipelined(ctx, func(p redis.Pipeliner) error {
-		p.HSet(ctx, key, "session_key", session.SessionKey, "openid", session.OpenID, "union_id", session.UnionID)
+		p.HSet(
+			ctx,
+			key,
+			"session_key",
+			session.SessionKey,
+			"openid",
+			session.OpenID,
+			"union_id",
+			session.UnionID,
+		)
 		p.Expire(ctx, key, ttl)
 		return nil
 	})

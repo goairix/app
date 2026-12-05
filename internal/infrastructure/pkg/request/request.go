@@ -93,13 +93,23 @@ func request(requestUrl, method string, body io.Reader, opts ...Option) ([]byte,
 
 	b, err := io.ReadAll(response.Body)
 	if err == nil && response.StatusCode != 200 && response.StatusCode != 201 {
-		logger.Error(reqOpts.ctx, "请求错误", logger.AddField("response", string(b)))
+		logger.Error(
+			reqOpts.ctx,
+			"请求错误",
+			logger.AddField("response", string(b)),
+		)
 		err = errors.New("请求错误")
 	}
 	return b, response.StatusCode, err
 }
 
-func streamRequest(requestUrl, method string, body io.Reader, fn func([]byte) error, opts ...Option) (int, error) {
+func streamRequest(
+	requestUrl string,
+	method string,
+	body io.Reader,
+	fn func([]byte) error,
+	opts ...Option,
+) (int, error) {
 	reqOpts := defaultRequestOptions()
 	for _, opt := range opts {
 		opt.apply(reqOpts)
@@ -148,7 +158,11 @@ func streamRequest(requestUrl, method string, body io.Reader, fn func([]byte) er
 		var d []byte
 		d, err = io.ReadAll(response.Body)
 		if err == nil {
-			logger.Error(reqOpts.ctx, "请求错误", logger.AddField("response", string(d)))
+			logger.Error(
+				reqOpts.ctx,
+				"请求错误",
+				logger.AddField("response", string(d)),
+			)
 			err = errors.New(string(d))
 		}
 		return response.StatusCode, err
@@ -161,7 +175,11 @@ func streamRequest(requestUrl, method string, body io.Reader, fn func([]byte) er
 	for scanner.Scan() {
 		bts := scanner.Bytes()
 		if err = fn(bts); err != nil {
-			logger.Error(reqOpts.ctx, "请求错误", logger.AddField("response", string(bts)))
+			logger.Error(
+				reqOpts.ctx,
+				"请求错误",
+				logger.AddField("response", string(bts)),
+			)
 			return 0, err
 		}
 	}
@@ -179,7 +197,13 @@ func Request(requestUrl, method string, body io.Reader, opts ...Option) ([]byte,
 }
 
 // StreamRequest 流式请求
-func StreamRequest(requestUrl, method string, body io.Reader, fn func([]byte) error, opts ...Option) (int, error) {
+func StreamRequest(
+	requestUrl string,
+	method string,
+	body io.Reader,
+	fn func([]byte) error,
+	opts ...Option,
+) (int, error) {
 	return streamRequest(requestUrl, method, body, fn, opts...)
 }
 

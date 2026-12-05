@@ -62,7 +62,8 @@ func (t requestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 func (s *Service) cachedToken(ctx context.Context) *TokenResult {
 	if data, err := s.Tokens.Get(ctx, IsiTokenCacheKey); err == nil {
 		var token Token
-		if sonic.Unmarshal([]byte(data), &token) == nil && token.Id != "" && token.ExpireTime > time.Now().Unix() {
+		if sonic.Unmarshal([]byte(data), &token) == nil && token.Id != "" &&
+			token.ExpireTime > time.Now().Unix() {
 			return &TokenResult{Token: token}
 		}
 	}
@@ -88,7 +89,10 @@ func (s *Service) GetToken(ctx context.Context) (*TokenResult, error) {
 		switch {
 		case call == nil:
 			requestCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
-			call = &tokenRefresh{done: make(chan struct{}), cancel: cancel}
+			call = &tokenRefresh{
+				done:   make(chan struct{}),
+				cancel: cancel,
+			}
 			s.refresh = call
 			go s.refreshToken(requestCtx, call)
 		case call.waiters == 0:
@@ -147,7 +151,11 @@ func (s *Service) requestToken(ctx context.Context) (*TokenResult, error) {
 	opts := sdk.NewConfig()
 	// The legacy SDK builds its HTTP request without the caller's context.
 	opts.Transport = requestTransport{ctx: ctx}
-	client, err := sdk.NewClientWithOptions("cn-shanghai", opts, credentials.NewStaticAKCredentialsProvider(cfg.AccessKeyId, cfg.AccessKeySecret))
+	client, err := sdk.NewClientWithOptions(
+		"cn-shanghai",
+		opts,
+		credentials.NewStaticAKCredentialsProvider(cfg.AccessKeyId, cfg.AccessKeySecret),
+	)
 	if err != nil {
 		return nil, err
 	}

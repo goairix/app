@@ -17,7 +17,10 @@ func (h *Hub) SendMessage(clientID string, typ message.Type, data string) error 
 	select {
 	case <-c.ctx.Done():
 		return c.ctx.Err()
-	case c.send <- message.Message{Type: typ, Data: data}:
+	case c.send <- message.Message{
+		Type: typ,
+		Data: data,
+	}:
 		return nil
 	}
 }

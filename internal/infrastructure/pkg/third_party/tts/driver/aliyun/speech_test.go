@@ -43,7 +43,11 @@ func TestStopInterruptsStalledProviderWrite(t *testing.T) {
 			name = "audio frame"
 		}
 		t.Run(name, func(t *testing.T) {
-			r := &stalledRecognition{sending: make(chan struct{}), stopping: make(chan struct{}), closed: make(chan struct{})}
+			r := &stalledRecognition{
+				sending:  make(chan struct{}),
+				stopping: make(chan struct{}),
+				closed:   make(chan struct{}),
+			}
 			s := new(Speech)
 			s.active.Store(&recognitionStream{recognition: r})
 			sent := make(chan error, 1)

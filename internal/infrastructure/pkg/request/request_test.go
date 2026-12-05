@@ -7,14 +7,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goairix/app/internal/infrastructure/config"
-	"github.com/goairix/app/internal/infrastructure/pkg/request"
-	"github.com/goairix/app/internal/infrastructure/pkg/telemetry"
-	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/propagation"
 	oteltrace "go.opentelemetry.io/otel/trace"
+
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/pkg/request"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
 
 func TestOutgoingTraceWithExportDisabled(t *testing.T) {
@@ -42,8 +43,11 @@ func TestOutgoingTraceWithExportDisabled(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		extracted := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))
 		sc := oteltrace.SpanContextFromContext(extracted)
-		if !sc.IsRemote() || sc.TraceID() != span.SpanContext().TraceID() || sc.SpanID() == span.SpanContext().SpanID() ||
-			r.Header.Get("X-Custom-Trace") != sc.TraceID().String() || r.Header.Get("X-Custom-Span") != sc.SpanID().String() {
+		if !sc.IsRemote() ||
+			sc.TraceID() != span.SpanContext().TraceID() ||
+			sc.SpanID() == span.SpanContext().SpanID() ||
+			r.Header.Get("X-Custom-Trace") != sc.TraceID().String() ||
+			r.Header.Get("X-Custom-Span") != sc.SpanID().String() {
 			t.Errorf("incorrect outgoing span: %v", r.Header)
 		}
 		if baggage.FromContext(extracted).Member("tenant").Value() != "sample" {
@@ -56,7 +60,13 @@ func TestOutgoingTraceWithExportDisabled(t *testing.T) {
 	if _, _, err := request.Request(s.URL, "GET", nil, opts...); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := request.StreamRequest(s.URL, "GET", nil, func([]byte) error { return nil }, opts...); err != nil {
+	if _, err := request.StreamRequest(
+		s.URL,
+		"GET",
+		nil,
+		func([]byte) error { return nil },
+		opts...,
+	); err != nil {
 		t.Fatal(err)
 	}
 }

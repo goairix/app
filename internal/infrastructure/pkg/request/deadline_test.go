@@ -14,7 +14,10 @@ import (
 func TestNewRequestPreservesParentDeadlineAndCancellation(t *testing.T) {
 	parent, stop := context.WithTimeout(t.Context(), time.Minute)
 	defer stop()
-	options := &requestOption{ctx: parent, timeout: time.Hour}
+	options := &requestOption{
+		ctx:     parent,
+		timeout: time.Hour,
+	}
 	req, cancel, err := options.newRequest(http.MethodGet, "http://example.test", nil)
 	require.NoError(t, err)
 	defer cancel()

@@ -61,13 +61,22 @@ func (service *Service) NewTTS(ctx context.Context, cfg driver.TTSConfig, fs *st
 	ttsUserParam.Writer = fileBytes
 
 	tts := &TTS{
-		config: cfg, storage: fs,
-		Reader: fileBytes,
+		config:  cfg,
+		storage: fs,
+		Reader:  fileBytes,
 	}
 
-	speechSynthesis, err := nls.NewSpeechSynthesis(ttsConfig, logger, false,
-		tts.onTaskFailed, tts.onSynthesisResult, nil,
-		tts.onCompleted, tts.onClose, ttsUserParam)
+	speechSynthesis, err := nls.NewSpeechSynthesis(
+		ttsConfig,
+		logger,
+		false,
+		tts.onTaskFailed,
+		tts.onSynthesisResult,
+		nil,
+		tts.onCompleted,
+		tts.onClose,
+		ttsUserParam,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +210,11 @@ func (tts *TTS) ConvertTextToSpeech(ctx context.Context, text string) (*driver.S
 }
 
 // ConvertTextToSpeechWithConfig 使用自定义配置将文本转换为语音
-func (tts *TTS) ConvertTextToSpeechWithConfig(ctx context.Context, text string, config driver.SpeechSynthesisConfig) (*driver.Speech, error) {
+func (tts *TTS) ConvertTextToSpeechWithConfig(
+	ctx context.Context,
+	text string,
+	config driver.SpeechSynthesisConfig,
+) (*driver.Speech, error) {
 	// 保存原始配置
 	originalVoice := tts.config.Voice
 	originalFormat := tts.config.Format

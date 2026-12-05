@@ -172,7 +172,10 @@ func (s *Speech) ConvertSpeechToText(ctx context.Context, reader io.Reader) (*dr
 }
 
 // StartStreamRecognition 开始流式语音识别
-func (s *Speech) StartStreamRecognition(ctx context.Context, config driver.SpeechRecognitionConfig) (chan *driver.Text, chan error, error) {
+func (s *Speech) StartStreamRecognition(
+	ctx context.Context,
+	config driver.SpeechRecognitionConfig,
+) (chan *driver.Text, chan error, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 

@@ -77,7 +77,11 @@ func resolveEventName(name, payload string) string {
 
 // Connect 建立SSE连接并解析事件
 // 返回：事件通道、错误通道、取消函数
-func (c *Client) Connect(ctx context.Context, url string, opts ...ConnectOption) (<-chan Event, <-chan error, func(), error) {
+func (c *Client) Connect(
+	ctx context.Context,
+	url string,
+	opts ...ConnectOption,
+) (<-chan Event, <-chan error, func(), error) {
 	opt := &connectOption{
 		Method: http.MethodGet,
 	}
@@ -143,7 +147,12 @@ func (c *Client) Connect(ctx context.Context, url string, opts ...ConnectOption)
 			payload := strings.Join(dataLines, "\n")
 			// 消费者可能已停止读通道，取消必须同时唤醒网络读取与事件投递。
 			select {
-			case evCh <- Event{ID: id, Event: resolveEventName(eventName, payload), Data: json.RawMessage(payload), Retry: retry}:
+			case evCh <- Event{
+				ID:    id,
+				Event: resolveEventName(eventName, payload),
+				Data:  json.RawMessage(payload),
+				Retry: retry,
+			}:
 			case <-ctx.Done():
 				return false
 			}

@@ -8,7 +8,10 @@ func StringToBytes(s string) []byte {
 		&struct {
 			string
 			Cap int
-		}{s, len(s)},
+		}{
+			s,
+			len(s),
+		},
 	))
 }
 

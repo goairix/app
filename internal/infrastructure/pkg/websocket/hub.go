@@ -85,8 +85,17 @@ func (h *Hub) InitMetrics() {
 			return nil
 		}, conns, pending)
 	}
-	h.connectionsTotal, _ = meter.Int64Counter("websocket.server.connections_total", metric.WithUnit("{connection}"))
-	h.messagesReceivedTotal, _ = meter.Int64Counter("websocket.server.messages.received_total", metric.WithUnit("{message}"))
-	h.messagesSentTotal, _ = meter.Int64Counter("websocket.server.messages.sent_total", metric.WithUnit("{message}"))
+	h.connectionsTotal, _ = meter.Int64Counter(
+		"websocket.server.connections_total",
+		metric.WithUnit("{connection}"),
+	)
+	h.messagesReceivedTotal, _ = meter.Int64Counter(
+		"websocket.server.messages.received_total",
+		metric.WithUnit("{message}"),
+	)
+	h.messagesSentTotal, _ = meter.Int64Counter(
+		"websocket.server.messages.sent_total",
+		metric.WithUnit("{message}"),
+	)
 	h.errorsTotal, _ = meter.Int64Counter("websocket.server.errors_total", metric.WithUnit("{error}"))
 }

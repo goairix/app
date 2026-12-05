@@ -163,8 +163,16 @@ func TestClientConnect_ErrorStatus(t *testing.T) {
 		status          int
 		body, wantError string
 	}{
-		{http.StatusBadRequest, "bad param", "bad param"},
-		{http.StatusInternalServerError, "", "unexpected status: 500 Internal Server Error"},
+		{
+			http.StatusBadRequest,
+			"bad param",
+			"bad param",
+		},
+		{
+			http.StatusInternalServerError,
+			"",
+			"unexpected status: 500 Internal Server Error",
+		},
 	} {
 		t.Run(http.StatusText(tc.status), func(t *testing.T) {
 			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -197,7 +205,12 @@ func TestStopWithUnreadEvents(t *testing.T) {
 			events, errs, stop, err := NewSSEClient().Connect(parent, ts.URL)
 			require.NoError(t, err)
 			defer stop()
-			require.Eventually(t, func() bool { return len(events) == cap(events) }, 3*time.Second, time.Millisecond)
+			require.Eventually(
+				t,
+				func() bool { return len(events) == cap(events) },
+				3*time.Second,
+				time.Millisecond,
+			)
 			if how == "parent" {
 				cancel()
 			} else {

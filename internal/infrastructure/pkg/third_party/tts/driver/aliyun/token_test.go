@@ -39,7 +39,11 @@ func newTokenService(t *testing.T, handler http.HandlerFunc) *Service {
 	cfg := new(config.Config)
 	cfg.ThirdParty.TTS.Provider.Aliyun.AccessKeyId = "key"
 	cfg.ThirdParty.TTS.Provider.Aliyun.AccessKeySecret = "secret"
-	return &Service{Config: cfg, Tokens: cache.NewMemoryCache(), TokenURL: endpoint}
+	return &Service{
+		Config:   cfg,
+		Tokens:   cache.NewMemoryCache(),
+		TokenURL: endpoint,
+	}
 }
 
 func TestSessionsShareTokenRefreshWhenFirstSessionDisconnects(t *testing.T) {
@@ -53,7 +57,11 @@ func TestSessionsShareTokenRefreshWhenFirstSessionDisconnects(t *testing.T) {
 		}
 		select {
 		case <-release:
-			_, _ = fmt.Fprintf(w, `{"Token":{"Id":"shared","ExpireTime":%d}}`, time.Now().Add(time.Hour).Unix())
+			_, _ = fmt.Fprintf(
+				w,
+				`{"Token":{"Id":"shared","ExpireTime":%d}}`,
+				time.Now().Add(time.Hour).Unix(),
+			)
 		case <-r.Context().Done():
 		}
 	})
@@ -62,7 +70,10 @@ func TestSessionsShareTokenRefreshWhenFirstSessionDisconnects(t *testing.T) {
 	first, cancel := context.WithCancel(ctx)
 	defer cancel()
 	firstResult := make(chan error, 1)
-	go func() { _, err := service.NewSpeech(first); firstResult <- err }()
+	go func() {
+		_, err := service.NewSpeech(first)
+		firstResult <- err
+	}()
 	select {
 	case <-started:
 	case <-ctx.Done():
@@ -71,7 +82,10 @@ func TestSessionsShareTokenRefreshWhenFirstSessionDisconnects(t *testing.T) {
 	const sessions = 8
 	results := make(chan error, sessions)
 	for range sessions {
-		follower := &waitingContext{Context: ctx, waiting: make(chan struct{})}
+		follower := &waitingContext{
+			Context: ctx,
+			waiting: make(chan struct{}),
+		}
 		go func() {
 			speech, err := service.NewSpeech(follower)
 			if err == nil && speech.connectionToken != "shared" {
@@ -117,7 +131,11 @@ func TestLastSessionCancelsTokenRequest(t *testing.T) {
 	var calls atomic.Int32
 	service := newTokenService(t, func(w http.ResponseWriter, r *http.Request) {
 		if calls.Add(1) > 1 {
-			_, _ = fmt.Fprintf(w, `{"Token":{"Id":"fresh","ExpireTime":%d}}`, time.Now().Add(time.Hour).Unix())
+			_, _ = fmt.Fprintf(
+				w,
+				`{"Token":{"Id":"fresh","ExpireTime":%d}}`,
+				time.Now().Add(time.Hour).Unix(),
+			)
 			return
 		}
 		close(started)
@@ -130,7 +148,10 @@ func TestLastSessionCancelsTokenRequest(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	result := make(chan error, 1)
-	go func() { _, err := service.NewSpeech(ctx); result <- err }()
+	go func() {
+		_, err := service.NewSpeech(ctx)
+		result <- err
+	}()
 	select {
 	case <-started:
 	case <-time.After(5 * time.Second):

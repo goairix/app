@@ -143,7 +143,11 @@ func TestWriter_AndFlushVariants(t *testing.T) {
 	err := w1.WriteEventAndFlush("e", map[string]any{"k": "v"}, "i")
 	assert.NoError(t, err)
 	assert.True(t, fr1.flushed)
-	assert.Equal(t, "id: i\nevent: e\ndata: {\"k\":\"v\"}\n\n", fr1.Body.String())
+	assert.Equal(
+		t,
+		"id: i\nevent: e\ndata: {\"k\":\"v\"}\n\n",
+		fr1.Body.String(),
+	)
 
 	// WriteDataAndFlush
 	fr2 := &flushRecorder{ResponseRecorder: httptest.NewRecorder()}

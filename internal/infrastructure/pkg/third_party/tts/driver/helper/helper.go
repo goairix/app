@@ -28,7 +28,8 @@ func GenerateFilePath(ext string) (string, error) {
 	}
 
 	// 构建最终文件名（格式：时间戳_随机数.扩展名）
-	fileName := fmt.Sprintf("%d_%s%s",
+	fileName := fmt.Sprintf(
+		"%d_%s%s",
 		now.UnixNano(),
 		base64.RawURLEncoding.EncodeToString(randomBytes),
 		ext,
