@@ -184,7 +184,9 @@ MONITOR_TRACER_OTLP_ENDPOINT=http://127.0.0.1:4318
 
 ### HTTP 服务注册到网关
 
-在 YAML 中开启 `gateway.enabled` 和 `server.http.enabled`，将 `gateway.etcd.endpoints`、`prefix` 指向网关用于服务发现的 etcd 集群和前缀。环境变量 `GATEWAY_ETCD_ENDPOINTS` 支持以逗号分隔多个地址。默认关闭注册，可独立运行 app。
+app 默认关闭网关接入。`gateway.enabled: false` 时，app 跳过网关接入和服务注册，不会为网关创建 etcd 客户端。本机 HTTP 服务仍由 `server.http.enabled` 控制，gRPC 服务和注册使用各自的配置。
+
+需要接入网关时，在 YAML 中开启 `gateway.enabled` 和 `server.http.enabled`，将 `gateway.etcd.endpoints`、`prefix` 指向网关用于服务发现的 etcd 集群和前缀。环境变量 `GATEWAY_ETCD_ENDPOINTS` 支持以逗号分隔多个地址。
 
 服务启动后以 `app.name` 注册 HTTP 实际监听端口。监听通配地址时使用本机出口 IP，多网卡部署可将 `server.http.host` 绑定到网关可达的地址。实例版本优先取 `app.version`（`APP_VERSION`），留空时取 `monitor.service_version`。注册失败会中止启动并清理已启动的服务，正常退出时先从网关下线。修改注册配置后重启生效。
 

@@ -97,6 +97,53 @@ func checkFileEndpoint(t *testing.T, ctx context.Context, conn *grpc.ClientConn)
 	require.Equal(t, "file.FileService", out.GetMetadata().GetServiceName())
 }
 
+// Each enabled protocol must publish even when the other protocol is disabled.
+func TestGatewayAndGRPCRegistrationSwitches(t *testing.T) {
+	endpoint := os.Getenv("CONFIG_TEST_ETCD_ENDPOINT")
+	if endpoint == "" {
+		t.Skip("requires CONFIG_TEST_ETCD_ENDPOINT")
+	}
+	observer, err := clientv3.New(clientv3.Config{Endpoints: []string{endpoint}, DialTimeout: time.Second})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, observer.Close()) })
+
+	for _, tc := range []struct {
+		name          string
+		gateway, grpc bool
+		wantKeyPrefix string
+	}{
+		{"gateway off", false, true, "/grpc/file.FileService/"},
+		{"gRPC server off", true, false, "/http/orders/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			prefix := fmt.Sprintf("/app-switch-test/%d", time.Now().UnixNano())
+			cfg := &config.Config{App: config.AppConfig{Name: "orders"}}
+			cfg.Server.HTTP.Enabled = true
+			cfg.Server.GRPC.Enabled = tc.grpc
+			cfg.Gateway = config.Gateway{Enabled: tc.gateway, Type: "etcd", Etcd: config.GatewayEtcd{
+				Endpoints: []string{endpoint}, Prefix: prefix + "/http",
+			}}
+			cfg.Etcd.GRPC.Addr, cfg.Etcd.GRPC.KeyPrefix = endpoint, prefix+"/grpc"
+			enabled := true
+			cfg.Etcd.GRPC.Enabled = &enabled
+
+			p, err := NewPublications(ctx, cfg)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, p.Withdraw(ctx)) }()
+			require.Equal(t, tc.gateway, p.http != nil)
+			require.Equal(t, tc.grpc, p.grpc != nil)
+			require.NoError(t, p.PublishHTTP(ctx, "127.0.0.1:8080"))
+			require.NoError(t, p.PublishGRPC(ctx, "127.0.0.1:3000", []metadata.ServiceRegisterMetadata{{ServiceName: "file.FileService"}}, nil))
+			records, err := observer.Get(ctx, prefix+"/", clientv3.WithPrefix(), clientv3.WithKeysOnly())
+			require.NoError(t, err)
+			require.Len(t, records.Kvs, 1)
+			require.True(t, strings.HasPrefix(string(records.Kvs[0].Key), prefix+tc.wantKeyPrefix), "unexpected key: %s", records.Kvs[0].Key)
+		})
+	}
+}
+
 // Set CONFIG_TEST_ETCD_ENDPOINT to a disposable etcd cluster to exercise both legacy encodings.
 func TestPublishedEndpointsServeFromAdvertisedAddresses(t *testing.T) {
 	endpoint := os.Getenv("CONFIG_TEST_ETCD_ENDPOINT")
