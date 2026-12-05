@@ -72,8 +72,6 @@ type Hub struct {
 	sync.RWMutex
 	// 错误处理器
 	errorHandler Handler
-	// 验证器
-	authenticator Authenticator
 	// 等待发送的消息数量
 	pending atomic.Int64
 	// 消息处理器
@@ -97,12 +95,11 @@ func defaultErrorHandler(msg message.WsMessage, err error) {
 
 func NewHub() *Hub {
 	return &Hub{
-		register:      make(chan *Client),
-		unregister:    make(chan *Client),
-		userClients:   make(map[string]*Client, bufferSize),
-		RWMutex:       sync.RWMutex{},
-		errorHandler:  defaultErrorHandler,
-		authenticator: &JWTAuthenticator{},
+		register:     make(chan *Client),
+		unregister:   make(chan *Client),
+		userClients:  make(map[string]*Client, bufferSize),
+		RWMutex:      sync.RWMutex{},
+		errorHandler: defaultErrorHandler,
 	}
 }
 

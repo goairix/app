@@ -1,13 +1,11 @@
 package websocket
 
 import (
-	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
-	"github.com/pkg/errors"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
@@ -22,32 +20,18 @@ var upgrader = websocket.Upgrader{
 	},
 }
 
-// Serve 处理 WebSocket 连接请求
-func Serve(writer http.ResponseWriter, request *http.Request, tracer trace.Tracer) {
-	// 升级为 WebSocket 连接
+// Serve 在升级连接前认证用户，认证失败的请求以 HTTP 401 结束。
+func Serve(writer http.ResponseWriter, request *http.Request, tracer trace.Tracer, authenticate func(*http.Request) (string, error)) {
+	userId, err := authenticate(request)
+	if err != nil || userId == "" {
+		http.Error(writer, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+		return
+	}
+
 	conn, err := upgrader.Upgrade(writer, request, nil)
 	if err != nil {
-		writer.WriteHeader(http.StatusBadRequest)
-		_, _ = fmt.Fprintf(writer, "upgrade error: %s", err.Error())
 		return
 	}
-
-	// 认证失败的时候，返回错误信息，并断开连接
-	userAuth, err := HubBus.authenticator.Authenticate(request)
-	if err != nil || userAuth == nil {
-		if err == nil {
-			err = errors.New("用户信息为空")
-		}
-		_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
-		_ = conn.WriteMessage(
-			websocket.TextMessage,
-			[]byte(fmt.Sprintf(`{"type": "%s", "error": "authenticate error: %s"}`, message.TypeError, err.Error())),
-		)
-		_ = conn.Close()
-		return
-	}
-
-	userId := userAuth["user_id"].(string)
 
 	// 注册 Client
 	clientId, err := uuid.NewV7()

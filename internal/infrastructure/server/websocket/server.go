@@ -64,7 +64,7 @@ func (s *Server) Start() error {
 	mux := http.NewServeMux()
 	tracer := otel.Tracer(resource.ServiceName(s.config) + ".websocket")
 	mux.HandleFunc("/ws/v1/message", func(w http.ResponseWriter, r *http.Request) {
-		websocket.Serve(w, r, tracer)
+		websocket.Serve(w, r, tracer, s.ws.Authenticate)
 	})
 
 	s.wsServer.Handler = mux

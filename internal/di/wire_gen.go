@@ -72,7 +72,7 @@ func initApp(ctx context.Context, cfg *config.Config, monitor *telemetry.Monitor
 	handlerRegistry := http.NewHandlerRegistry(passportHandler, uploaderHandler)
 	textMessageHandler := websocket.NewTextMessageHandler()
 	binaryMessageHandler := websocket.NewBinaryMessageHandler()
-	webSocket := websocket.NewWebSocket(textMessageHandler, binaryMessageHandler)
+	webSocket := websocket.NewWebSocket(passportApplicationService, textMessageHandler, binaryMessageHandler)
 	fileUploadedHandler := handler.NewFileUploadedHandler()
 	eventHandlerRegistry := event.NewHandlerRegistry(fileUploadedHandler)
 	fileDomainService := decorator.NewFileDomainServiceWithTracing(fileRepository)
