@@ -144,7 +144,11 @@ func NewApp(
 }
 
 // startMultipartCleanup stops and joins the sweep before closing its database and storage clients.
-func (owner *lifetime) startMultipartCleanup(ctx context.Context, uploads fileSvc.UploaderApplicationService, logger *zap.Logger) {
+func (owner *lifetime) startMultipartCleanup(
+	ctx context.Context,
+	uploads fileSvc.UploaderApplicationService,
+	logger *zap.Logger,
+) {
 	ctx, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	owner.closers = append(owner.closers, func(shutdown context.Context) error {

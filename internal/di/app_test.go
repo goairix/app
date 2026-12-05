@@ -34,12 +34,15 @@ func assemble(ctx context.Context, cfg *config.Config, targets []string) (*App, 
 
 // Both listeners can stay off while the same Wire-built passport use case authenticates against SQL.
 func TestPassportWithoutHTTPOrGRPC(t *testing.T) {
-	cfg := loadAssemblyConfig(t, migrationDatabase(t, false)+`server: {http: {enabled: false}, grpc: {enabled: false}}
+	cfg := loadAssemblyConfig(
+		t,
+		migrationDatabase(t, false)+`server: {http: {enabled: false}, grpc: {enabled: false}}
 storage: {enabled: false}
 redis: {enabled: false}
 message_queue: {enabled: false}
 security: {jwt: {secret: passport-in-process-test}}
-`)
+`,
+	)
 	bootstrap, err := assemble(t.Context(), cfg, nil)
 	require.NoError(t, err)
 	require.NoError(t, bootstrap.CloseResources(t.Context()))
@@ -60,7 +63,11 @@ security: {jwt: {secret: passport-in-process-test}}
 	engine := gin.New()
 	router.RegisterRouter(engine, app.HandlerRegistry)
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/passport/login", strings.NewReader(`{"user_type":"ams","username":"admin","password":"12345678"}`))
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/v1/passport/login",
+		strings.NewReader(`{"user_type":"ams","username":"admin","password":"12345678"}`),
+	)
 	req.Header.Set("Content-Type", "application/json")
 	engine.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -73,29 +80,49 @@ security: {jwt: {secret: passport-in-process-test}}
 type startupSource struct{ closed int }
 
 func (s *startupSource) Load(context.Context) ([]byte, error) { return nil, nil }
+
 func (s *startupSource) Watch(ctx context.Context, _ func([]byte)) error {
 	<-ctx.Done()
 	return ctx.Err()
 }
-func (s *startupSource) Close() error { s.closed++; return nil }
+
+func (s *startupSource) Close() error {
+	s.closed++
+	return nil
+}
 
 // TestInitAppConfigLifetime exercises acquisition and release through the real startup entry point.
 func TestInitAppConfigLifetime(t *testing.T) {
 	for _, tc := range []struct{ name, settings string }{
-		{"watch", ""},
-		{"failed provider", "storage: {enabled: true, driver: invalid}"},
-		{"invalid configuration", "server: {event: {enabled: true}}"},
+		{
+			"watch",
+			"",
+		},
+		{
+			"failed provider",
+			"storage: {enabled: true, driver: invalid}",
+		},
+		{
+			"invalid configuration",
+			"server: {event: {enabled: true}}",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			remote := &startupSource{}
 			name := "startup-" + uuid.NewString()
-			source.Register(name, func(*viper.Viper) (source.Source, string, error) { return remote, "test", nil })
+			source.Register(
+				name,
+				func(*viper.Viper) (source.Source, string, error) { return remote, "test", nil },
+			)
 			t.Setenv("CONFIG_CENTER_TYPE", name)
 			prev := config.Current()
 			t.Cleanup(func() { config.Publish(prev) })
 			require.NoError(t, os.Mkdir("configs", 0700))
-			settings := "app: {name: rollback}\ndatabase: {enabled: false}\nmonitor: {enabled: false}\nmessage_queue: {enabled: false}\n" + tc.settings
+			settings := "app: {name: rollback}\n" +
+				"database: {enabled: false}\n" +
+				"monitor: {enabled: false}\n" +
+				"message_queue: {enabled: false}\n" + tc.settings
 			require.NoError(t, os.WriteFile("configs/config.yaml", []byte(settings), 0600))
 
 			switch tc.name {
@@ -111,7 +138,11 @@ func TestInitAppConfigLifetime(t *testing.T) {
 				require.Nil(t, app)
 				require.ErrorContains(t, err, "unknown storage driver")
 			case "invalid configuration":
-				require.PanicsWithError(t, "event.file_uploaded requires message_queue.enabled", func() { _, _ = InitApp(t.Context()) })
+				require.PanicsWithError(
+					t,
+					"event.file_uploaded requires message_queue.enabled",
+					func() { _, _ = InitApp(t.Context()) },
+				)
 			}
 			require.Equal(t, 1, remote.closed)
 		})
@@ -127,8 +158,14 @@ func TestStartupRollbackPreservesCause(t *testing.T) {
 			owner := &lifetime{}
 			create := func() (*App, error) {
 				return owner.build(t.Context(), func() (*App, error) {
-					owner.own(func() error { closed = append(closed, 1); return nil })
-					owner.own(func() error { closed = append(closed, 2); return closeErr })
+					owner.own(func() error {
+						closed = append(closed, 1)
+						return nil
+					})
+					owner.own(func() error {
+						closed = append(closed, 2)
+						return closeErr
+					})
 					switch kind {
 					case "panic":
 						panic(cause)
@@ -159,7 +196,11 @@ func TestStartupRollbackPreservesCause(t *testing.T) {
 
 // A WebSocket-only service still checks the SQL account when Redis, speech, file storage and MQ are off.
 func TestWebSocketHandshakeWithoutSpeech(t *testing.T) {
-	cfg := loadAssemblyConfig(t, migrationDatabase(t, false)+"server: {websocket: {enabled: true, host: 127.0.0.1}}\nredis: {enabled: false}\ncache: {driver: redis}\nsecurity: {jwt: {secret: handshake-test-secret}}\n")
+	const websocketSettings = "server: {websocket: {enabled: true, host: 127.0.0.1}}\n" +
+		"redis: {enabled: false}\n" +
+		"cache: {driver: redis}\n" +
+		"security: {jwt: {secret: handshake-test-secret}}\n"
+	cfg := loadAssemblyConfig(t, migrationDatabase(t, false)+websocketSettings)
 	app, err := assemble(t.Context(), cfg, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
@@ -171,7 +212,11 @@ func TestWebSocketHandshakeWithoutSpeech(t *testing.T) {
 	record := userEntity.User{Status: 1}
 	record.ID = id
 	require.NoError(t, app.TxManager.GetTx(t.Context()).Create(&record).Error)
-	signed, err := token.GenerateToken("user", map[string]any{"user_id": id.String(), "platform_type": "WxOfficial"}, nil)
+	signed, err := token.GenerateToken(
+		"user",
+		map[string]any{"user_id": id.String(), "platform_type": "WxOfficial"},
+		nil,
+	)
 	require.NoError(t, err)
 	require.NoError(t, app.WSServer.Start())
 	defer func() { require.NoError(t, app.WSServer.Stop(t.Context())) }()

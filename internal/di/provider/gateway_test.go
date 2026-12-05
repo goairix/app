@@ -26,8 +26,12 @@ func TestGatewayRegistrationSkipped(t *testing.T) {
 
 func TestGatewayRegistrationFailure(t *testing.T) {
 	cfg := &config.Config{
-		App: config.AppConfig{Name: "orders"}, Server: config.Server{HTTP: config.HTTPConfig{Enabled: true}},
-		Gateway: config.Gateway{Enabled: true, Type: "etcd"},
+		App:    config.AppConfig{Name: "orders"},
+		Server: config.Server{HTTP: config.HTTPConfig{Enabled: true}},
+		Gateway: config.Gateway{
+			Enabled: true,
+			Type:    "etcd",
+		},
 	}
 	if reg, err := NewPublications(t.Context(), cfg); reg != nil || err == nil {
 		t.Fatal("accepted empty endpoints")
@@ -56,18 +60,35 @@ func TestGatewayEtcdLifecycle(t *testing.T) {
 		t.Skip("set CONFIG_TEST_ETCD_ENDPOINT to run the etcd integration")
 	}
 	for _, tc := range []struct{ name, appVersion, wantVersion string }{
-		{"explicit", "v2", "v2"},
-		{"fallback", "", "v1"},
+		{
+			"explicit",
+			"v2",
+			"v2",
+		},
+		{
+			"fallback",
+			"",
+			"v1",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prefix := fmt.Sprintf("/app-gateway-test/%d/", time.Now().UnixNano())
 			cfg := &config.Config{
-				App:     config.AppConfig{Name: "orders", Environment: "testing", Version: tc.appVersion},
+				App: config.AppConfig{
+					Name:        "orders",
+					Environment: "testing",
+					Version:     tc.appVersion,
+				},
 				Monitor: config.Monitor{ServiceVersion: "v1"},
 				Server:  config.Server{HTTP: config.HTTPConfig{Enabled: true}},
-				Gateway: config.Gateway{Enabled: true, Type: "etcd", Etcd: config.GatewayEtcd{
-					Prefix: prefix, Endpoints: []string{" , ", " " + endpoint + ", "},
-				}},
+				Gateway: config.Gateway{
+					Enabled: true,
+					Type:    "etcd",
+					Etcd: config.GatewayEtcd{
+						Prefix:    prefix,
+						Endpoints: []string{" , ", " " + endpoint + ", "},
+					},
+				},
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 			defer cancel()
@@ -101,7 +122,10 @@ func TestGatewayEtcdLifecycle(t *testing.T) {
 				t.Fatalf("registered instances: %+v", instances)
 			}
 			got := instances[0]
-			if got.Host != "127.0.0.1" || got.Port != 18765 || got.ID == "" || got.Version != tc.wantVersion || got.Metadata["protocol"] != "http" || got.Metadata["env"] != "testing" {
+			if got.Host != "127.0.0.1" || got.Port != 18765 || got.ID == "" ||
+				got.Version != tc.wantVersion ||
+				got.Metadata["protocol"] != "http" ||
+				got.Metadata["env"] != "testing" {
 				t.Fatalf("unexpected instance: %+v", got)
 			}
 			if err := reg.Withdraw(ctx); err != nil {

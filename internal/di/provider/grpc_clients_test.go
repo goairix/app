@@ -9,7 +9,6 @@ import (
 	"github.com/goairix/rpc"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-
 	"google.golang.org/grpc/resolver/manual"
 
 	"github.com/goairix/app/internal/infrastructure/config"
@@ -32,7 +31,10 @@ func TestOutboundDiscoveryOwnership(t *testing.T) {
 			cfg.Etcd.GRPC.Addr = "127.0.0.1:2379"
 			cfg.GRPCClient.Targets = map[string]config.GRPCTarget{}
 			for _, name := range []string{"one", "two", "broken"} {
-				cfg.GRPCClient.Targets[name] = config.GRPCTarget{Mode: "discovery", ServiceName: name}
+				cfg.GRPCClient.Targets[name] = config.GRPCTarget{
+					Mode:        "discovery",
+					ServiceName: name,
+				}
 			}
 			var builds, closes int
 			var opened []*grpc.ClientConn
@@ -40,7 +42,10 @@ func TestOutboundDiscoveryOwnership(t *testing.T) {
 			fault := errors.New("dial failed")
 			discovery := func(*config.Config) (rpc.ServiceDiscovery, io.Closer, error) {
 				builds++
-				dial := discoverFunc(func(name string, opts ...rpc.ServiceDiscoveryOption) (*grpc.ClientConn, error) {
+				dial := func(
+					name string,
+					opts ...rpc.ServiceDiscoveryOption,
+				) (*grpc.ClientConn, error) {
 					if name == "broken" {
 						return nil, fault
 					}
@@ -51,12 +56,13 @@ func TestOutboundDiscoveryOwnership(t *testing.T) {
 					conn.Connect()
 					opened = append(opened, conn)
 					return conn, nil
-				})
-				return dial, closeFunc(func() error {
+				}
+				closeBackend := func() error {
 					closes++
 					closed <- "backend"
 					return nil
-				}), nil
+				}
+				return discoverFunc(dial), closeFunc(closeBackend), nil
 			}
 			empty, err := newGRPCClients(cfg, nil, discovery)
 			require.NoError(t, err)
@@ -80,7 +86,11 @@ func TestOutboundDiscoveryOwnership(t *testing.T) {
 			require.Equal(t, 1, builds)
 			require.Equal(t, 1, closes)
 			require.Len(t, closed, 3)
-			require.ElementsMatch(t, []string{"one", "two"}, []string{<-closed, <-closed})
+			require.ElementsMatch(
+				t,
+				[]string{"one", "two"},
+				[]string{<-closed, <-closed},
+			)
 			require.Equal(t, "backend", <-closed)
 		})
 	}

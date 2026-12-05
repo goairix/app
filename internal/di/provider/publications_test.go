@@ -7,8 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/registry"
+
+	"github.com/goairix/app/internal/infrastructure/config"
 )
 
 type stalledRegistration struct {
@@ -17,8 +18,10 @@ type stalledRegistration struct {
 	ran     *atomic.Int32
 }
 
-func (h stalledRegistration) Stop()                                           { h.stopped.Add(1) }
+func (h stalledRegistration) Stop() { h.stopped.Add(1) }
+
 func (h stalledRegistration) Update(context.Context, registry.Instance) error { return nil }
+
 func (h stalledRegistration) Revoke(ctx context.Context) error {
 	if h.stopped.Load() != h.total {
 		return errors.New("revoke started before all handles stopped")
@@ -27,11 +30,16 @@ func (h stalledRegistration) Revoke(ctx context.Context) error {
 	<-ctx.Done()
 	return ctx.Err()
 }
+
 func TestShutdownWithEtcdUnavailable(t *testing.T) {
 	var stopped, ran atomic.Int32
 	p := &Publications{}
 	for range 8 {
-		p.handles = append(p.handles, stalledRegistration{&stopped, 8, &ran})
+		p.handles = append(p.handles, stalledRegistration{
+			&stopped,
+			8,
+			&ran,
+		})
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
 	defer cancel()
@@ -47,6 +55,7 @@ func TestShutdownWithEtcdUnavailable(t *testing.T) {
 		t.Fatal("repeated shutdown stopped already released handles")
 	}
 }
+
 func TestFixedAddressUsesNoRegistryClients(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Server.GRPC.Enabled = true

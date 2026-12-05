@@ -19,12 +19,17 @@ func (p *Publications) PublishHTTP(ctx context.Context, bound string) error {
 		return err
 	}
 	cfg := p.cfg
-	return p.register(ctx, p.http, registry.Instance{
-		Scope:    registry.Scope{Protocol: registry.HTTP, Namespace: cfg.Gateway.Etcd.Prefix, Name: cfg.App.Name},
+	inst := registry.Instance{
+		Scope: registry.Scope{
+			Protocol:  registry.HTTP,
+			Namespace: cfg.Gateway.Etcd.Prefix,
+			Name:      cfg.App.Name,
+		},
 		Address:  addr,
 		Status:   "up",
 		Weight:   1,
 		Version:  cmp.Or(cfg.App.Version, cfg.Monitor.ServiceVersion),
 		Metadata: map[string]string{"protocol": "http", "env": cfg.App.Environment},
-	})
+	}
+	return p.register(ctx, p.http, inst)
 }

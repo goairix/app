@@ -65,10 +65,13 @@ func (p *Publications) open(ctx context.Context) error {
 		if len(ep) == 0 {
 			return errors.New("gateway.etcd.endpoints is empty")
 		}
-		b, err := registryetcd.New(clientv3.Config{
-			Endpoints: ep, Username: settings.Username, Password: settings.Password,
+		clientCfg := clientv3.Config{
+			Endpoints:   ep,
+			Username:    settings.Username,
+			Password:    settings.Password,
 			DialTimeout: registryTimeout,
-		}, registryTTL)
+		}
+		b, err := registryetcd.New(clientCfg, registryTTL)
 		if err != nil {
 			return err
 		}
@@ -104,7 +107,12 @@ func (p *Publications) open(ctx context.Context) error {
 	return nil
 }
 
-func (p *Publications) register(ctx context.Context, b registry.Registrar, inst registry.Instance, opts ...registry.RegisterOption) error {
+func (p *Publications) register(
+	ctx context.Context,
+	b registry.Registrar,
+	inst registry.Instance,
+	opts ...registry.RegisterOption,
+) error {
 	op, cancel := context.WithTimeout(ctx, registryTimeout)
 	defer cancel()
 	inst.ID = uuid.NewString()

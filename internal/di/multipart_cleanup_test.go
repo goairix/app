@@ -5,10 +5,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goairix/app/internal/application/file/service"
-	filerepo "github.com/goairix/app/internal/infrastructure/persistence/repository/file"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
+
+	"github.com/goairix/app/internal/application/file/service"
+	filerepo "github.com/goairix/app/internal/infrastructure/persistence/repository/file"
 )
 
 type blockedSweep struct {
@@ -26,7 +27,10 @@ func (s *blockedSweep) CleanupExpiredMultipartUploads(ctx context.Context) error
 
 func TestMultipartCleanupStopsBeforeStorageCloses(t *testing.T) {
 	owner := &lifetime{}
-	s := &blockedSweep{started: make(chan struct{}), stopped: make(chan struct{})}
+	s := &blockedSweep{
+		started: make(chan struct{}),
+		stopped: make(chan struct{}),
+	}
 	owner.own(func() error {
 		select {
 		case <-s.stopped:

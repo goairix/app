@@ -55,7 +55,12 @@ func checkPublishedAddr(t *testing.T, host, bound, advertised string) {
 	require.NoError(t, err)
 	address, err := netip.ParseAddrPort(advertised)
 	require.NoError(t, err)
-	require.Equal(t, actual.Port(), address.Port(), "publication lost the ephemeral port")
+	require.Equal(
+		t,
+		actual.Port(),
+		address.Port(),
+		"publication lost the ephemeral port",
+	)
 	require.Equal(t, netip.MustParseAddr(host).Is4(), address.Addr().Is4())
 	if actual.Addr().IsUnspecified() {
 		require.False(t, address.Addr().IsUnspecified())
@@ -67,7 +72,10 @@ func checkPublishedAddr(t *testing.T, host, bound, advertised string) {
 
 func readEndpointHTTP(t *testing.T, ctx context.Context, addr string) {
 	t.Helper()
-	location := url.URL{Scheme: "http", Host: addr}
+	location := url.URL{
+		Scheme: "http",
+		Host:   addr,
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, location.String(), nil)
 	require.NoError(t, err)
 	transport := &http.Transport{}
@@ -83,7 +91,11 @@ func readEndpointHTTP(t *testing.T, ctx context.Context, addr string) {
 
 func grpcTestConn(t *testing.T, target string, opts ...grpc.DialOption) *grpc.ClientConn {
 	t.Helper()
-	opts = append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithNoProxy())
+	opts = append(
+		opts,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithNoProxy(),
+	)
 	conn, err := grpc.NewClient(target, opts...)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, conn.Close()) })
@@ -92,7 +104,11 @@ func grpcTestConn(t *testing.T, target string, opts ...grpc.DialOption) *grpc.Cl
 
 func checkFileEndpoint(t *testing.T, ctx context.Context, conn *grpc.ClientConn) {
 	t.Helper()
-	out, err := filev1.NewFileServiceClient(conn).Metadata(ctx, &commonv1.MetadataRequest{}, grpc.WaitForReady(true))
+	out, err := filev1.NewFileServiceClient(conn).Metadata(
+		ctx,
+		&commonv1.MetadataRequest{},
+		grpc.WaitForReady(true),
+	)
 	require.NoError(t, err)
 	require.Equal(t, "file.FileService", out.GetMetadata().GetServiceName())
 }
@@ -103,7 +119,10 @@ func TestGatewayAndGRPCRegistrationSwitches(t *testing.T) {
 	if endpoint == "" {
 		t.Skip("requires CONFIG_TEST_ETCD_ENDPOINT")
 	}
-	observer, err := clientv3.New(clientv3.Config{Endpoints: []string{endpoint}, DialTimeout: time.Second})
+	observer, err := clientv3.New(clientv3.Config{
+		Endpoints:   []string{endpoint},
+		DialTimeout: time.Second,
+	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, observer.Close()) })
 
@@ -112,8 +131,18 @@ func TestGatewayAndGRPCRegistrationSwitches(t *testing.T) {
 		gateway, grpc bool
 		wantKeyPrefix string
 	}{
-		{"gateway off", false, true, "/grpc/file.FileService/"},
-		{"gRPC server off", true, false, "/http/orders/"},
+		{
+			"gateway off",
+			false,
+			true,
+			"/grpc/file.FileService/",
+		},
+		{
+			"gRPC server off",
+			true,
+			false,
+			"/http/orders/",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -122,9 +151,14 @@ func TestGatewayAndGRPCRegistrationSwitches(t *testing.T) {
 			cfg := &config.Config{App: config.AppConfig{Name: "orders"}}
 			cfg.Server.HTTP.Enabled = true
 			cfg.Server.GRPC.Enabled = tc.grpc
-			cfg.Gateway = config.Gateway{Enabled: tc.gateway, Type: "etcd", Etcd: config.GatewayEtcd{
-				Endpoints: []string{endpoint}, Prefix: prefix + "/http",
-			}}
+			cfg.Gateway = config.Gateway{
+				Enabled: tc.gateway,
+				Type:    "etcd",
+				Etcd: config.GatewayEtcd{
+					Endpoints: []string{endpoint},
+					Prefix:    prefix + "/http",
+				},
+			}
 			cfg.Etcd.GRPC.Addr, cfg.Etcd.GRPC.KeyPrefix = endpoint, prefix+"/grpc"
 			enabled := true
 			cfg.Etcd.GRPC.Enabled = &enabled
@@ -135,11 +169,27 @@ func TestGatewayAndGRPCRegistrationSwitches(t *testing.T) {
 			require.Equal(t, tc.gateway, p.http != nil)
 			require.Equal(t, tc.grpc, p.grpc != nil)
 			require.NoError(t, p.PublishHTTP(ctx, "127.0.0.1:8080"))
-			require.NoError(t, p.PublishGRPC(ctx, "127.0.0.1:3000", []metadata.ServiceRegisterMetadata{{ServiceName: "file.FileService"}}, nil))
-			records, err := observer.Get(ctx, prefix+"/", clientv3.WithPrefix(), clientv3.WithKeysOnly())
+			err = p.PublishGRPC(
+				ctx,
+				"127.0.0.1:3000",
+				[]metadata.ServiceRegisterMetadata{{ServiceName: "file.FileService"}},
+				nil,
+			)
+			require.NoError(t, err)
+			records, err := observer.Get(
+				ctx,
+				prefix+"/",
+				clientv3.WithPrefix(),
+				clientv3.WithKeysOnly(),
+			)
 			require.NoError(t, err)
 			require.Len(t, records.Kvs, 1)
-			require.True(t, strings.HasPrefix(string(records.Kvs[0].Key), prefix+tc.wantKeyPrefix), "unexpected key: %s", records.Kvs[0].Key)
+			require.True(
+				t,
+				strings.HasPrefix(string(records.Kvs[0].Key), prefix+tc.wantKeyPrefix),
+				"unexpected key: %s",
+				records.Kvs[0].Key,
+			)
 		})
 	}
 }
@@ -170,19 +220,37 @@ func TestPublishedEndpointsServeFromAdvertisedAddresses(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
 			defer cancel()
 			prefix := fmt.Sprintf("/app-endpoint-test/%d", time.Now().UnixNano())
-			cfg := &config.Config{App: config.AppConfig{Name: "file-app", Version: "v2", Environment: "test"}}
+			cfg := &config.Config{
+				App: config.AppConfig{
+					Name:        "file-app",
+					Version:     "v2",
+					Environment: "test",
+				},
+			}
 			cfg.Server.HTTP.Host = host
 			cfg.Server.GRPC.Host = host
 			cfg.Server.HTTP.Enabled = true
 			cfg.Server.GRPC.Enabled = true
-			cfg.Gateway = config.Gateway{Enabled: true, Type: "etcd", Etcd: config.GatewayEtcd{Endpoints: []string{endpoint}, Prefix: prefix + "/http"}}
+			cfg.Gateway = config.Gateway{
+				Enabled: true,
+				Type:    "etcd",
+				Etcd: config.GatewayEtcd{
+					Endpoints: []string{endpoint},
+					Prefix:    prefix + "/http",
+				},
+			}
 			cfg.Etcd.GRPC.Addr = endpoint
 			cfg.Etcd.GRPC.KeyPrefix = prefix + "/grpc"
 			previous := config.Current()
 			config.Publish(cfg)
 			defer config.Publish(previous)
 
-			hs := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "file-app") }), ReadHeaderTimeout: time.Second}
+			hs := &http.Server{
+				Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					_, _ = io.WriteString(w, "file-app")
+				}),
+				ReadHeaderTimeout: time.Second,
+			}
 			httpBound := serveTestEndpoint(t, host, hs.Serve)
 			defer func() { require.NoError(t, hs.Close()) }()
 			gs := grpc.NewServer()
@@ -191,7 +259,13 @@ func TestPublishedEndpointsServeFromAdvertisedAddresses(t *testing.T) {
 			filev1.RegisterFileServiceServer(gs, file)
 			healthpb.RegisterHealthServer(gs, health.NewServer())
 			grpcBound := serveTestEndpoint(t, host, gs.Serve)
-			services := []metadata.ServiceRegisterMetadata{file.RegisterMetadata(), {ServiceName: "grpc.health.v1.Health", Version: "health-v1"}}
+			services := []metadata.ServiceRegisterMetadata{
+				file.RegisterMetadata(),
+				{
+					ServiceName: "grpc.health.v1.Health",
+					Version:     "health-v1",
+				},
+			}
 			p, err := NewPublications(ctx, cfg)
 			require.NoError(t, err)
 			t.Cleanup(func() {
@@ -201,9 +275,18 @@ func TestPublishedEndpointsServeFromAdvertisedAddresses(t *testing.T) {
 			})
 			require.NoError(t, p.PublishHTTP(ctx, httpBound))
 			changes := make(chan metadata.ServiceMetadata, 8)
-			require.NoError(t, p.PublishGRPC(ctx, grpcBound, services, func(m metadata.ServiceMetadata) { changes <- m }))
+			err = p.PublishGRPC(
+				ctx,
+				grpcBound,
+				services,
+				func(m metadata.ServiceMetadata) { changes <- m },
+			)
+			require.NoError(t, err)
 
-			observer, err := clientv3.New(clientv3.Config{Endpoints: []string{endpoint}, DialTimeout: time.Second})
+			observer, err := clientv3.New(clientv3.Config{
+				Endpoints:   []string{endpoint},
+				DialTimeout: time.Second,
+			})
 			require.NoError(t, err)
 			defer func() { require.NoError(t, observer.Close()) }()
 			entries, err := observer.Get(ctx, prefix+"/", clientv3.WithPrefix())
@@ -261,10 +344,22 @@ func TestPublishedEndpointsServeFromAdvertisedAddresses(t *testing.T) {
 			builder, closer, err := NewGRPCDiscovery(&clientCfg)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, closer.Close()) })
-			direct := grpcTestConn(t, builder.Scheme()+":///file.FileService", grpc.WithResolvers(builder))
+			direct := grpcTestConn(
+				t,
+				builder.Scheme()+":///file.FileService",
+				grpc.WithResolvers(builder),
+			)
 			checkFileEndpoint(t, ctx, direct)
-			healthConn := grpcTestConn(t, builder.Scheme()+":///grpc.health.v1.Health", grpc.WithResolvers(builder))
-			check, err := healthpb.NewHealthClient(healthConn).Check(ctx, &healthpb.HealthCheckRequest{}, grpc.WaitForReady(true))
+			healthConn := grpcTestConn(
+				t,
+				builder.Scheme()+":///grpc.health.v1.Health",
+				grpc.WithResolvers(builder),
+			)
+			check, err := healthpb.NewHealthClient(healthConn).Check(
+				ctx,
+				&healthpb.HealthCheckRequest{},
+				grpc.WaitForReady(true),
+			)
 			require.NoError(t, err)
 			require.Equal(t, healthpb.HealthCheckResponse_SERVING, check.Status)
 			entries, err = observer.Get(ctx, prefix+"/", clientv3.WithPrefix())
@@ -328,7 +423,14 @@ func TestSharedEtcdClusterRejectsOverlappingPublicationPrefixes(t *testing.T) {
 		t.Skip("alternate plaintext authority requires an HTTP fixture")
 	}
 	cfg := &config.Config{}
-	cfg.Gateway = config.Gateway{Enabled: true, Type: "etcd", Etcd: config.GatewayEtcd{Endpoints: []string{endpoint}, Prefix: "/shared"}}
+	cfg.Gateway = config.Gateway{
+		Enabled: true,
+		Type:    "etcd",
+		Etcd: config.GatewayEtcd{
+			Endpoints: []string{endpoint},
+			Prefix:    "/shared",
+		},
+	}
 	cfg.Server.HTTP.Enabled = true
 	cfg.Server.GRPC.Enabled = true
 	cfg.Etcd.GRPC.Addr = location.Host
@@ -356,9 +458,11 @@ type lostReplyProxy struct {
 func (p *lostReplyProxy) LeaseGrant(ctx context.Context, r *pb.LeaseGrantRequest) (*pb.LeaseGrantResponse, error) {
 	return p.lease.LeaseGrant(ctx, r)
 }
+
 func (p *lostReplyProxy) LeaseRevoke(ctx context.Context, r *pb.LeaseRevokeRequest) (*pb.LeaseRevokeResponse, error) {
 	return p.lease.LeaseRevoke(ctx, r)
 }
+
 func (p *lostReplyProxy) Txn(ctx context.Context, r *pb.TxnRequest) (*pb.TxnResponse, error) {
 	resp, err := p.kv.Txn(ctx, r)
 	if err != nil || !resp.Succeeded {
@@ -382,10 +486,18 @@ func TestPartialGRPCPublicationRollsBackHTTPAndGRPCLeases(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 	prefix := fmt.Sprintf("/app-partial-publication/%d", time.Now().UnixNano())
-	upstream, err := clientv3.New(clientv3.Config{Endpoints: []string{ep}, DialTimeout: time.Second})
+	upstream, err := clientv3.New(clientv3.Config{
+		Endpoints:   []string{ep},
+		DialTimeout: time.Second,
+	})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, upstream.Close()) })
-	proxy := &lostReplyProxy{kv: pb.NewKVClient(upstream.ActiveConnection()), lease: pb.NewLeaseClient(upstream.ActiveConnection()), blocked: prefix + "/grpc/blocked/", committed: make(chan struct{})}
+	proxy := &lostReplyProxy{
+		kv:        pb.NewKVClient(upstream.ActiveConnection()),
+		lease:     pb.NewLeaseClient(upstream.ActiveConnection()),
+		blocked:   prefix + "/grpc/blocked/",
+		committed: make(chan struct{}),
+	}
 	gs := grpc.NewServer()
 	pb.RegisterKVServer(gs, proxy)
 	pb.RegisterLeaseServer(gs, proxy)
@@ -396,7 +508,14 @@ func TestPartialGRPCPublicationRollsBackHTTPAndGRPCLeases(t *testing.T) {
 	cfg.App.Name = "file-app"
 	cfg.Server.HTTP.Enabled = true
 	cfg.Server.GRPC.Enabled = true
-	cfg.Gateway = config.Gateway{Enabled: true, Type: "etcd", Etcd: config.GatewayEtcd{Endpoints: []string{ep}, Prefix: prefix + "/http"}}
+	cfg.Gateway = config.Gateway{
+		Enabled: true,
+		Type:    "etcd",
+		Etcd: config.GatewayEtcd{
+			Endpoints: []string{ep},
+			Prefix:    prefix + "/http",
+		},
+	}
 	cfg.Etcd.GRPC.Addr = addr
 	cfg.Etcd.GRPC.KeyPrefix = prefix + "/grpc"
 	p, err := NewPublications(ctx, cfg)
@@ -412,9 +531,17 @@ func TestPartialGRPCPublicationRollsBackHTTPAndGRPCLeases(t *testing.T) {
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		result <- p.PublishGRPC(publication, "127.0.0.1:9090", []metadata.ServiceRegisterMetadata{{ServiceName: "file.FileService"}, {ServiceName: "blocked"}}, nil)
+		result <- p.PublishGRPC(
+			publication,
+			"127.0.0.1:9090",
+			[]metadata.ServiceRegisterMetadata{{ServiceName: "file.FileService"}, {ServiceName: "blocked"}},
+			nil,
+		)
 	}()
-	defer func() { stop(); <-finished }()
+	defer func() {
+		stop()
+		<-finished
+	}()
 	select {
 	case <-proxy.committed:
 	case err := <-result:
@@ -424,14 +551,33 @@ func TestPartialGRPCPublicationRollsBackHTTPAndGRPCLeases(t *testing.T) {
 	}
 	list := func() int64 {
 		t.Helper()
-		rsp, err := upstream.Get(ctx, prefix+"/", clientv3.WithPrefix(), clientv3.WithCountOnly())
+		rsp, err := upstream.Get(
+			ctx,
+			prefix+"/",
+			clientv3.WithPrefix(),
+			clientv3.WithCountOnly(),
+		)
 		require.NoError(t, err)
 		return rsp.Count
 	}
-	require.EqualValues(t, 3, list(), "all writes have committed while the final acknowledgement is held")
+	require.EqualValues(
+		t,
+		3,
+		list(),
+		"all writes have committed while the final acknowledgement is held",
+	)
 	stop()
 	require.ErrorIs(t, <-result, context.Canceled)
-	require.EqualValues(t, 2, list(), "failed registration must revoke its unacknowledged write")
+	require.EqualValues(
+		t,
+		2,
+		list(),
+		"failed registration must revoke its unacknowledged write",
+	)
 	require.NoError(t, p.Withdraw(ctx))
-	require.Zero(t, list(), "rollback must remove the earlier HTTP and gRPC publications")
+	require.Zero(
+		t,
+		list(),
+		"rollback must remove the earlier HTTP and gRPC publications",
+	)
 }

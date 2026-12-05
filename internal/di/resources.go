@@ -37,7 +37,12 @@ func provideLogger(ctx context.Context, cfg *config.Config, _ requirements, owne
 	return log, nil
 }
 
-func provideDatabase(ctx context.Context, cfg *config.Config, req requirements, owner *lifetime) (transactions.TransactionManager, error) {
+func provideDatabase(
+	ctx context.Context,
+	cfg *config.Config,
+	req requirements,
+	owner *lifetime,
+) (transactions.TransactionManager, error) {
 	if !req.database {
 		return nil, nil
 	}
@@ -52,7 +57,12 @@ func provideDatabase(ctx context.Context, cfg *config.Config, req requirements, 
 // redisRoles keeps the main and cache pools distinct even though their Go types match.
 type redisRoles struct{ main, cache redis.Client }
 
-func provideRedis(ctx context.Context, cfg *config.Config, req requirements, owner *lifetime) (clients redisRoles, err error) {
+func provideRedis(
+	ctx context.Context,
+	cfg *config.Config,
+	req requirements,
+	owner *lifetime,
+) (clients redisRoles, err error) {
 	if req.cacheRedis {
 		clients.cache, err = redis.Open(ctx, cfg.Redis.Cache)
 		if err != nil {
@@ -71,7 +81,12 @@ func provideRedis(ctx context.Context, cfg *config.Config, req requirements, own
 }
 
 // provideProfileCache supplies the cache for the SQL-backed user repository and tracks its cleanup.
-func provideProfileCache(cfg *config.Config, tx transactions.TransactionManager, client redis.Client, owner *lifetime) contracts.Cache {
+func provideProfileCache(
+	cfg *config.Config,
+	tx transactions.TransactionManager,
+	client redis.Client,
+	owner *lifetime,
+) contracts.Cache {
 	if tx == nil {
 		return nil
 	}

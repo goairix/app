@@ -15,24 +15,52 @@ func TestComponentRequirements(t *testing.T) {
 		configure func(*config.Config)
 		want      []string
 	}{
-		{"health", func(c *config.Config) { c.Server.Health.Enabled = true }, nil},
-		{"login", func(c *config.Config) { c.Server.HTTP.Enabled = true }, []string{"http.passport", "database.enabled", "http.upload", "message_queue.enabled"}},
-		{"file", func(c *config.Config) { c.Server.GRPC.Enabled = true }, []string{"grpc.file", "storage.enabled"}},
-		{"migration", func(c *config.Config) { c.Database.Migration.Enabled = true }, []string{"database.migration.enabled", "database.enabled"}},
-		{"speech", func(c *config.Config) {
-			c.Database.Enabled = nil
-			c.Server.WebSocket.Enabled = true
-			c.ThirdParty.TTS.SpeechProvider = "aliyun"
-			c.Cache.Driver = "redis"
-		}, []string{"websocket.speech", "redis.enabled"}},
-		{"storage redis", func(c *config.Config) {
-			c.Server.GRPC.Enabled = true
-			c.Database.Enabled = nil
-			c.Storage.Enabled = nil
-			c.Storage.Driver = "local"
-			c.Storage.Local.MultipartStorage = "redis"
-		}, []string{"storage.local.multipart_storage", "redis.enabled"}},
-		{"event", func(c *config.Config) { c.Server.Event.Enabled = true }, []string{"event", "message_queue.enabled"}},
+		{
+			"health",
+			func(c *config.Config) { c.Server.Health.Enabled = true },
+			nil,
+		},
+		{
+			"login",
+			func(c *config.Config) { c.Server.HTTP.Enabled = true },
+			[]string{"http.passport", "database.enabled", "http.upload", "message_queue.enabled"},
+		},
+		{
+			"file",
+			func(c *config.Config) { c.Server.GRPC.Enabled = true },
+			[]string{"grpc.file", "storage.enabled"},
+		},
+		{
+			"migration",
+			func(c *config.Config) { c.Database.Migration.Enabled = true },
+			[]string{"database.migration.enabled", "database.enabled"},
+		},
+		{
+			"speech",
+			func(c *config.Config) {
+				c.Database.Enabled = nil
+				c.Server.WebSocket.Enabled = true
+				c.ThirdParty.TTS.SpeechProvider = "aliyun"
+				c.Cache.Driver = "redis"
+			},
+			[]string{"websocket.speech", "redis.enabled"},
+		},
+		{
+			"storage redis",
+			func(c *config.Config) {
+				c.Server.GRPC.Enabled = true
+				c.Database.Enabled = nil
+				c.Storage.Enabled = nil
+				c.Storage.Driver = "local"
+				c.Storage.Local.MultipartStorage = "redis"
+			},
+			[]string{"storage.local.multipart_storage", "redis.enabled"},
+		},
+		{
+			"event",
+			func(c *config.Config) { c.Server.Event.Enabled = true },
+			[]string{"event", "message_queue.enabled"},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := &config.Config{}
@@ -66,5 +94,15 @@ func TestStandaloneComponentSwitches(t *testing.T) {
 	cfg.Storage.Local.MultipartStorage = "redis"
 	req, err := resolveComponents(cfg, nil)
 	require.NoError(t, err)
-	require.Equal(t, requirements{database: true, storage: true, queue: true, mainRedis: true, cacheRedis: true}, req)
+	require.Equal(
+		t,
+		requirements{
+			database:   true,
+			storage:    true,
+			queue:      true,
+			mainRedis:  true,
+			cacheRedis: true,
+		},
+		req,
+	)
 }

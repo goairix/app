@@ -53,7 +53,11 @@ func NewGRPCClients(cfg *config.Config, names []string) (*GRPCClients, error) {
 	})
 }
 
-func newGRPCClients(cfg *config.Config, names []string, openDiscovery func(*config.Config) (rpc.ServiceDiscovery, io.Closer, error)) (result *GRPCClients, err error) {
+func newGRPCClients(
+	cfg *config.Config,
+	names []string,
+	openDiscovery func(*config.Config) (rpc.ServiceDiscovery, io.Closer, error),
+) (result *GRPCClients, err error) {
 	clients := &GRPCClients{conns: make(map[string]*grpc.ClientConn, len(names))}
 	// Until the completed handle is returned, this constructor owns rollback on errors and panics.
 	defer func() {
@@ -74,14 +78,24 @@ func newGRPCClients(cfg *config.Config, names []string, openDiscovery func(*conf
 		var err error
 		switch target.Mode {
 		case "fixed":
-			endpoint := url.URL{Scheme: "passthrough", Path: "/" + target.Address}
-			conn, err = grpc.NewClient(endpoint.String(), grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithNoProxy())
+			endpoint := url.URL{
+				Scheme: "passthrough",
+				Path:   "/" + target.Address,
+			}
+			conn, err = grpc.NewClient(
+				endpoint.String(),
+				grpc.WithTransportCredentials(insecure.NewCredentials()),
+				grpc.WithNoProxy(),
+			)
 		case "discovery":
 			if discovery == nil {
 				discovery, clients.backend, err = openDiscovery(cfg)
 			}
 			if err == nil {
-				conn, err = discovery.ServiceConn(target.ServiceName, rpc.WithServiceDiscoveryLB(rpc.RoundRobin))
+				conn, err = discovery.ServiceConn(
+					target.ServiceName,
+					rpc.WithServiceDiscoveryLB(rpc.RoundRobin),
+				)
 			}
 		}
 		if err != nil {

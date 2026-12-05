@@ -33,14 +33,38 @@ func loadAssemblyConfig(t *testing.T, yaml string) *config.Config {
 	t.Helper()
 	t.Chdir(t.TempDir())
 	// Shell overrides must never redirect the migration into a developer's database.
-	for _, key := range []string{"MAIN_DB_HOST", "MAIN_DB_PORT", "MAIN_DB_USERNAME", "MAIN_DB_PASSWORD", "MAIN_DB_DATABASE", "DATABASE_ENABLED", "MQ_ENABLED", "MQ_DRIVER", "MONITOR_ENABLED", "GRPC_ETCD_ADDR", "GRPC_ETCD_PREFIX", "GRPC_ETCD_ENABLED", "GRPC_ETCD_TLS", "GRPC_ETCD_USERNAME", "GRPC_ETCD_PASSWORD", "SERVER_HTTP_ENABLED", "SERVER_GRPC_ENABLED", "SERVER_WEBSOCKET_ENABLED", "SERVER_HEALTH_ENABLED", "SERVER_EVENT_ENABLED", "GATEWAY_ENABLED", "APP_NAME"} {
+	for _, key := range []string{
+		"MAIN_DB_HOST",
+		"MAIN_DB_PORT",
+		"MAIN_DB_USERNAME",
+		"MAIN_DB_PASSWORD",
+		"MAIN_DB_DATABASE",
+		"DATABASE_ENABLED",
+		"MQ_ENABLED",
+		"MQ_DRIVER",
+		"MONITOR_ENABLED",
+		"GRPC_ETCD_ADDR",
+		"GRPC_ETCD_PREFIX",
+		"GRPC_ETCD_ENABLED",
+		"GRPC_ETCD_TLS",
+		"GRPC_ETCD_USERNAME",
+		"GRPC_ETCD_PASSWORD",
+		"SERVER_HTTP_ENABLED",
+		"SERVER_GRPC_ENABLED",
+		"SERVER_WEBSOCKET_ENABLED",
+		"SERVER_HEALTH_ENABLED",
+		"SERVER_EVENT_ENABLED",
+		"GATEWAY_ENABLED",
+		"APP_NAME",
+	} {
 		t.Setenv(key, "")
 		require.NoError(t, os.Unsetenv(key))
 	}
 	t.Setenv("CONFIG_CENTER_TYPE", "static")
 	previous := config.Current()
 	t.Cleanup(func() { config.Publish(previous) })
-	require.NoError(t, os.WriteFile("config.yaml", []byte("app: {name: assembly}\nmonitor: {enabled: false}\n"+yaml), 0600))
+	data := []byte("app: {name: assembly}\nmonitor: {enabled: false}\n" + yaml)
+	require.NoError(t, os.WriteFile("config.yaml", data, 0600))
 	cfg, err := config.LoadConfig("config.yaml")
 	require.NoError(t, err)
 	return cfg
@@ -50,14 +74,23 @@ func TestOutboundClientWithoutGRPCServer(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	var calls atomic.Int32
-	server := grpc.NewServer(grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+	countCalls := func(
+		ctx context.Context,
+		req any,
+		_ *grpc.UnaryServerInfo,
+		handler grpc.UnaryHandler,
+	) (any, error) {
 		calls.Add(1)
 		return handler(ctx, req)
-	}))
+	}
+	server := grpc.NewServer(grpc.UnaryInterceptor(countCalls))
 	healthpb.RegisterHealthServer(server, health.NewServer())
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
-	t.Cleanup(func() { server.Stop(); require.NoError(t, <-done) })
+	t.Cleanup(func() {
+		server.Stop()
+		require.NoError(t, <-done)
+	})
 	for _, mode := range []string{"fixed", "discovery", "missing", "unused"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
@@ -77,7 +110,14 @@ func TestOutboundClientWithoutGRPCServer(t *testing.T) {
 			case "fixed":
 				targets = fmt.Sprintf("{accounts: {mode: fixed, address: %q}}", listener.Addr())
 			}
-			cfg := loadAssemblyConfig(t, fmt.Sprintf("grpc_client: {targets: %s}\netcd: {grpc: {enabled: false, key_prefix: %q, addr: %q}}\n", targets, "/test-outbound/"+uuid.NewString(), etcd))
+			settings := fmt.Sprintf(
+				"grpc_client: {targets: %s}\n"+
+					"etcd: {grpc: {enabled: false, key_prefix: %q, addr: %q}}\n",
+				targets,
+				"/test-outbound/"+uuid.NewString(),
+				etcd,
+			)
+			cfg := loadAssemblyConfig(t, settings)
 			if mode == "discovery" {
 				publishCfg := *cfg
 				publishCfg.Server.GRPC.Enabled = true
@@ -86,13 +126,23 @@ func TestOutboundClientWithoutGRPCServer(t *testing.T) {
 				pub, err := provider.NewPublications(ctx, &publishCfg)
 				require.NoError(t, err)
 				defer func() { require.NoError(t, pub.Withdraw(ctx)) }()
-				require.NoError(t, pub.PublishGRPC(ctx, listener.Addr().String(), []metadata.ServiceRegisterMetadata{{ServiceName: svcName}}, nil))
+				err = pub.PublishGRPC(
+					ctx,
+					listener.Addr().String(),
+					[]metadata.ServiceRegisterMetadata{{ServiceName: svcName}},
+					nil,
+				)
+				require.NoError(t, err)
 			}
 			requested := []string{"accounts"}
 			if mode == "missing" {
 				_, err := resolveComponents(cfg, requested)
 				require.ErrorContains(t, err, "grpc_client.targets.accounts")
-				require.PanicsWithError(t, err.Error(), func() { _, _ = assemble(ctx, cfg, requested) })
+				require.PanicsWithError(
+					t,
+					err.Error(),
+					func() { _, _ = assemble(ctx, cfg, requested) },
+				)
 				return
 			}
 			if mode == "unused" {
@@ -106,7 +156,11 @@ func TestOutboundClientWithoutGRPCServer(t *testing.T) {
 				conn := app.GRPCClients.Conn("accounts")
 				client := healthpb.NewHealthClient(conn)
 				before := calls.Load()
-				response, err := client.Check(ctx, &healthpb.HealthCheckRequest{}, grpc.WaitForReady(true))
+				response, err := client.Check(
+					ctx,
+					&healthpb.HealthCheckRequest{},
+					grpc.WaitForReady(true),
+				)
 				require.NoError(t, err)
 				require.Equal(t, healthpb.HealthCheckResponse_SERVING, response.GetStatus())
 				require.Equal(t, before+1, calls.Load())
@@ -158,25 +212,44 @@ func migrationDatabase(t *testing.T, broken bool) string {
 	if broken {
 		_, err = fixture.Exec(ctx, "CREATE TABLE migrations (invalid_column integer)")
 	} else {
-		// Account/file tables reference this deployment-supplied default. These scenarios only insert an administrator with a numeric ID.
-		_, err = fixture.Exec(ctx, `CREATE FUNCTION uuid_generate_v7() RETURNS uuid LANGUAGE plpgsql AS $$
-			BEGIN RAISE EXCEPTION 'UUID default called by migration fixture'; END $$`)
+		// Account/file tables reference this deployment-supplied default.
+		// These scenarios only insert an administrator with a numeric ID.
+		_, err = fixture.Exec(
+			ctx,
+			`CREATE FUNCTION uuid_generate_v7() RETURNS uuid LANGUAGE plpgsql AS $$
+			BEGIN RAISE EXCEPTION 'UUID default called by migration fixture'; END $$`,
+		)
 	}
 	require.NoError(t, err)
-	return fmt.Sprintf("database: {driver: postgres, host: %q, port: %d, username: %q, password: %q, database: %q, migration: {enabled: true}}\n", settings.Host, settings.Port, settings.User, settings.Password, name)
+	return fmt.Sprintf(
+		"database: {driver: postgres, host: %q, port: %d, username: %q, "+
+			"password: %q, database: %q, migration: {enabled: true}}\n",
+		settings.Host,
+		settings.Port,
+		settings.User,
+		settings.Password,
+		name,
+	)
 }
 
 func TestMigrationAndConsumerAssembly(t *testing.T) {
 	for _, kind := range []string{"consumer", "consumer-and-sql", "broken-migration", "disabled"} {
 		t.Run(kind, func(t *testing.T) {
-			const consumer = "server: {event: {enabled: true}}\nmessage_queue: {enabled: true, driver: memory}\n"
+			const consumer = "server: {event: {enabled: true}}\n" +
+				"message_queue: {enabled: true, driver: memory}\n"
 			if kind == "disabled" {
 				probe, err := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
 				require.NoError(t, err)
 				defer func() { require.NoError(t, probe.Close()) }()
 				host, port, err := net.SplitHostPort(probe.Addr().String())
 				require.NoError(t, err)
-				cfg := loadAssemblyConfig(t, consumer+fmt.Sprintf("database: {driver: postgres, host: %q, port: %s, migration: {enabled: false}}\n", host, port))
+				database := fmt.Sprintf(
+					"database: {driver: postgres, host: %q, port: %s, "+
+						"migration: {enabled: false}}\n",
+					host,
+					port,
+				)
+				cfg := loadAssemblyConfig(t, consumer+database)
 				app, err := assemble(t.Context(), cfg, nil)
 				require.NoError(t, err)
 				defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
@@ -199,18 +272,32 @@ func TestMigrationAndConsumerAssembly(t *testing.T) {
 				admin, err := pgx.Connect(t.Context(), os.Getenv("APP_TEST_MIGRATION_POSTGRES_DSN"))
 				require.NoError(t, err)
 				defer func() { require.NoError(t, admin.Close(context.Background())) }()
-				require.EventuallyWithT(t, func(c *assert.CollectT) {
-					var count int
-					require.NoError(c, admin.QueryRow(t.Context(), "SELECT COUNT(*) FROM pg_stat_activity WHERE datname = $1", cfg.Database.Database).Scan(&count))
-					require.Zero(c, count)
-				}, 3*time.Second, 20*time.Millisecond)
+				require.EventuallyWithT(
+					t,
+					func(c *assert.CollectT) {
+						row := admin.QueryRow(
+							t.Context(),
+							"SELECT COUNT(*) FROM pg_stat_activity WHERE datname = $1",
+							cfg.Database.Database,
+						)
+						var count int
+						require.NoError(c, row.Scan(&count))
+						require.Zero(c, count)
+					},
+					3*time.Second,
+					20*time.Millisecond,
+				)
 			} else {
 				require.NoError(t, err)
 				defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
 				pool, err := app.TxManager.GetTx(t.Context()).DB()
 				require.NoError(t, err)
+				row := pool.QueryRowContext(
+					t.Context(),
+					"SELECT COUNT(*) FROM ams_admin WHERE username = 'admin'",
+				)
 				var count int
-				require.NoError(t, pool.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM ams_admin WHERE username = 'admin'").Scan(&count))
+				require.NoError(t, row.Scan(&count))
 				require.Equal(t, 1, count)
 				require.NoError(t, app.EventServer.Start())
 				require.NoError(t, app.EventServer.Stop(t.Context()))
@@ -224,7 +311,9 @@ func TestMigrationAndConsumerAssembly(t *testing.T) {
 				require.NotContains(t, logs, "Starting event consumer service")
 			} else {
 				require.Equal(t, 1, strings.Count(logs, "开始填充初始数据"))
-				migrated, seeded, started := strings.Index(logs, "数据库迁移完成"), strings.Index(logs, "初始数据填充完成"), strings.Index(logs, "Starting event consumer service")
+				migrated := strings.Index(logs, "数据库迁移完成")
+				seeded := strings.Index(logs, "初始数据填充完成")
+				started := strings.Index(logs, "Starting event consumer service")
 				require.NotEqual(t, -1, migrated)
 				require.Less(t, migrated, seeded)
 				require.Less(t, seeded, started)
@@ -235,11 +324,14 @@ func TestMigrationAndConsumerAssembly(t *testing.T) {
 
 // A standalone file RPC uses its wired repository and storage without constructing the HTTP upload graph.
 func TestFileGRPCWithoutHTTPOrMQ(t *testing.T) {
-	cfg := loadAssemblyConfig(t, migrationDatabase(t, false)+`server: {grpc: {enabled: true, host: 127.0.0.1, port: 0}}
+	cfg := loadAssemblyConfig(
+		t,
+		migrationDatabase(t, false)+`server: {grpc: {enabled: true, host: 127.0.0.1, port: 0}}
 storage: {enabled: true, driver: local, local: {root_path: uploads, multipart_storage: file}}
 message_queue: {enabled: false}
 redis: {enabled: false}
-`)
+`,
+	)
 	app, err := assemble(t.Context(), cfg, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
@@ -247,7 +339,11 @@ redis: {enabled: false}
 	require.Nil(t, app.MessageQueue)
 	require.Nil(t, app.RedisMain)
 	require.Nil(t, app.RedisCache)
-	row := fileEntity.File{Name: "report.pdf", Path: "reports/report.pdf", MediaType: 4}
+	row := fileEntity.File{
+		Name:      "report.pdf",
+		Path:      "reports/report.pdf",
+		MediaType: 4,
+	}
 	row.ID = uuid.New()
 	require.NoError(t, app.TxManager.GetTx(t.Context()).Create(&row).Error)
 

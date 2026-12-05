@@ -21,9 +21,13 @@ func ProvideConfig() (*config.LoadResult, error) {
 		return nil, err
 	}
 	if result.Source != "local" {
-		slog.Info("配置已从配置中心加载",
-			"source", result.Source,
-			"path", result.SourcePath)
+		slog.Info(
+			"配置已从配置中心加载",
+			"source",
+			result.Source,
+			"path",
+			result.SourcePath,
+		)
 	}
 	return result, nil
 }

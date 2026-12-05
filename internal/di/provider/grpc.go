@@ -20,8 +20,9 @@ import (
 func grpcBackend(cfg *config.Config) (*registryetcd.Backend, error) {
 	settings := cfg.Etcd.GRPC
 	c := clientv3.Config{
-		Endpoints: endpoints([]string{settings.Addr}),
-		Username:  settings.Username, Password: settings.Password,
+		Endpoints:   endpoints([]string{settings.Addr}),
+		Username:    settings.Username,
+		Password:    settings.Password,
 		DialTimeout: registryTimeout,
 	}
 	if settings.TLS {
@@ -42,7 +43,12 @@ func NewGRPCDiscovery(cfg *config.Config) (resolver.Builder, io.Closer, error) {
 
 // PublishGRPC publishes one key per logical name bound to the same gRPC socket.
 // onChange receives the metadata expected by existing service callbacks.
-func (p *Publications) PublishGRPC(ctx context.Context, bound string, services []metadata.ServiceRegisterMetadata, onChange func(metadata.ServiceMetadata)) error {
+func (p *Publications) PublishGRPC(
+	ctx context.Context,
+	bound string,
+	services []metadata.ServiceRegisterMetadata,
+	onChange func(metadata.ServiceMetadata),
+) error {
 	if p.grpc == nil {
 		return nil
 	}
@@ -54,17 +60,33 @@ func (p *Publications) PublishGRPC(ctx context.Context, bound string, services [
 	if onChange != nil {
 		opts = append(opts, registry.WithOnChange(func(v registry.Instance) {
 			onChange(metadata.ServiceMetadata{
-				ServiceName: v.Name, InstanceID: v.ID, Address: v.Address,
-				Version: v.Version, Env: v.Env, Tags: v.Tags, Properties: v.Properties,
-				Weight: v.Weight, Status: metadata.ServiceStatus(v.Status), RegisterTime: v.RegisteredAt.Unix(),
+				ServiceName:  v.Name,
+				InstanceID:   v.ID,
+				Address:      v.Address,
+				Version:      v.Version,
+				Env:          v.Env,
+				Tags:         v.Tags,
+				Properties:   v.Properties,
+				Weight:       v.Weight,
+				Status:       metadata.ServiceStatus(v.Status),
+				RegisterTime: v.RegisteredAt.Unix(),
 			})
 		}))
 	}
 	for _, m := range services {
 		inst := registry.Instance{
-			Scope:   registry.Scope{Protocol: registry.GRPC, Namespace: p.cfg.Etcd.GRPC.KeyPrefix, Name: m.ServiceName},
-			Address: addr, Status: "up", Weight: 100,
-			Version: m.Version, Env: m.Env, Tags: m.Tags, Properties: map[string]string{},
+			Scope: registry.Scope{
+				Protocol:  registry.GRPC,
+				Namespace: p.cfg.Etcd.GRPC.KeyPrefix,
+				Name:      m.ServiceName,
+			},
+			Address:    addr,
+			Status:     "up",
+			Weight:     100,
+			Version:    m.Version,
+			Env:        m.Env,
+			Tags:       m.Tags,
+			Properties: map[string]string{},
 		}
 		if err := p.register(ctx, p.grpc, inst, opts...); err != nil {
 			return err

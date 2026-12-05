@@ -59,14 +59,22 @@ func resolveComponents(cfg *config.Config, targets []string) (requirements, erro
 	check(ws, req.database, "websocket.auth", "database.enabled")
 	check(events, req.queue, "event.file_uploaded", "message_queue.enabled")
 	check(redisMultipart, redisAllowed, "storage.local.multipart_storage=redis", "redis.enabled")
-	check(req.queue && cfg.MessageQueue.Driver == "redis", redisAllowed, "message_queue.driver=redis", "redis.enabled")
+	check(
+		req.queue && cfg.MessageQueue.Driver == "redis",
+		redisAllowed,
+		"message_queue.driver=redis",
+		"redis.enabled",
+	)
 	if speech {
 		switch cfg.Cache.Driver {
 		case "memory":
 		case "redis":
 			check(true, redisAllowed, "websocket.speech", "redis.enabled (cache.driver=redis)")
 		default:
-			conflicts = append(conflicts, fmt.Errorf("websocket.speech: unsupported cache.driver %q", cfg.Cache.Driver))
+			conflicts = append(
+				conflicts,
+				fmt.Errorf("websocket.speech: unsupported cache.driver %q", cfg.Cache.Driver),
+			)
 		}
 	}
 	for _, name := range targets {

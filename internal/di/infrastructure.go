@@ -69,7 +69,11 @@ func provideSpeechCache(cfg *config.Config, client redis.Client) cache.Cache {
 	return cache.NewMemoryCache()
 }
 
-func provideEventServer(cfg *config.Config, consumer *event.ConsumerService, registry *diEvent.HandlerRegistry) *eventServer.Server {
+func provideEventServer(
+	cfg *config.Config,
+	consumer *event.ConsumerService,
+	registry *diEvent.HandlerRegistry,
+) *eventServer.Server {
 	if !cfg.Server.Event.Enabled {
 		return nil
 	}
