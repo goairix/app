@@ -150,6 +150,7 @@ func (repo *userRepository) userFromModel(u *user.User) *model.User {
 		WxOfficialOpenID:    wxOfficialOpenId,
 		Nickname:            u.Nickname,
 		Avatar:              avatar,
+		Status:              sharedVO.BinaryStatusByUint(u.Status),
 		CreatedAt:           u.CreatedAt.Time,
 	}
 }
