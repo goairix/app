@@ -131,8 +131,8 @@ github.com/goairix/mq/observability/otel/v2 v2.0.0 h1:nVfeIah/y446ammjgLEMwR2JDp
 github.com/goairix/mq/observability/otel/v2 v2.0.0/go.mod h1:81QTQknf8QhQJBkn1aGURjXGgYhdFzVVzmzlJrk7sBk=
 github.com/goairix/mq/v2 v2.0.0 h1:kyt/8aRK7jsm/oUJzTLZlVVsoQ5GOikMnozTCRyepzo=
 github.com/goairix/mq/v2 v2.0.0/go.mod h1:sXPTfvdLO1x4n4VQB6lU3XahWYphI5nYO68YGhiLawY=
-github.com/goairix/observability v0.1.2-0.20261205052428-00bdfacbfc87 h1:PYz9VZrO9pyFPFWViCiC3h15M0yXV+zralYAG481BWI=
-github.com/goairix/observability v0.1.2-0.20261205052428-00bdfacbfc87/go.mod h1:j/uOWbndTVUByHltFWUVgN0+4ya2RbvW49oASbQNtGE=
+github.com/goairix/observability v0.1.2 h1:eckEF5Bz7olkf90F5VZkC1BGAZrIIFfsHcQKsZISWtM=
+github.com/goairix/observability v0.1.2/go.mod h1:j/uOWbndTVUByHltFWUVgN0+4ya2RbvW49oASbQNtGE=
 github.com/goairix/rpc v0.3.2 h1:bPm488qDcmWP055GS0msdQYzJ+Hcolwe9T3k6KXkjk4=
 github.com/goairix/rpc v0.3.2/go.mod h1:Bjg0a3JZl7WI3hb90ocufMx7XHl4xC8ahMZodJTZSTA=
 github.com/goairix/wx/v2 v2.5.3 h1:wldkz/qM6V2KUtMXhYd17tJ4oPOH6yfNNkfS9MncTOk=
