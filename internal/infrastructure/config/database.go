@@ -8,6 +8,8 @@ import (
 
 // DatabaseConfig 数据库配置
 type DatabaseConfig struct {
+	// Enabled allows this component when requested. Nil preserves legacy configurations.
+	Enabled         *bool         `mapstructure:"enabled"`
 	Migration       Migration     `mapstructure:"migration"`
 	Driver          string        `mapstructure:"driver"`
 	Host            string        `mapstructure:"host"`
@@ -25,6 +27,7 @@ type Migration struct {
 }
 
 func databaseBindEnv(v *viper.Viper) {
+	_ = v.BindEnv("enabled", "DATABASE_ENABLED")
 	_ = v.BindEnv("host", "MAIN_DB_HOST")
 	_ = v.BindEnv("port", "MAIN_DB_PORT")
 	_ = v.BindEnv("database", "MAIN_DB_DATABASE")

@@ -55,6 +55,7 @@ gateway:
 
 # 数据库配置
 database:
+  enabled: true
   migration:
     enabled: true
   driver: postgres
@@ -70,6 +71,7 @@ database:
 
 # redis配置
 redis:
+  enabled: true
   main:
     # 模式选择: standalone, cluster, sentinel
     mode: standalone
@@ -170,6 +172,7 @@ etcd:
 
 # 文件存储配置
 storage:
+  enabled: true
   driver: local
   cdn_domain: ""
   local:
@@ -218,6 +221,7 @@ storage:
 
 # 可观测性配置，修改后重启服务生效。gRPC 明文示例：grpc + http://127.0.0.1:4317。
 monitor:
+  enabled: true
   service_name: "app"
   service_version: "v1.0.0"
   tracer: # 链路追踪

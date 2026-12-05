@@ -3,6 +3,8 @@ package config
 import "github.com/spf13/viper"
 
 type Storage struct {
+	// Enabled allows this component when requested. Nil preserves legacy configurations.
+	Enabled   *bool        `mapstructure:"enabled"`
 	Driver    string       `mapstructure:"driver"`
 	CdnDomain string       `mapstructure:"cdn_domain"`
 	Local     local        `mapstructure:"local"`
@@ -32,6 +34,7 @@ type cloudStorage struct {
 }
 
 func storageBindEnv(d *viper.Viper) {
+	_ = d.BindEnv("enabled", "STORAGE_ENABLED")
 	_ = d.BindEnv("driver", "STORAGE_DRIVER")
 	_ = d.BindEnv("cdn_domain", "STORAGE_CDN_DOMAIN")
 	_ = d.BindEnv("local.root_path", "LOCAL_ROOT_PATH")

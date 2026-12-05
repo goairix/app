@@ -1,0 +1,33 @@
+package config
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/spf13/viper"
+	"github.com/stretchr/testify/require"
+)
+
+func TestComponentConfig(t *testing.T) {
+	v := viper.New()
+	cfg, err := decodeConfig(v)
+	require.NoError(t, err)
+	require.True(t, cfg.Monitor.IsEnabled())
+	require.Nil(t, cfg.Database.Enabled)
+	require.Nil(t, cfg.Redis.Enabled)
+	require.Nil(t, cfg.Storage.Enabled)
+	v.SetConfigType("yaml")
+	require.NoError(t, v.ReadConfig(strings.NewReader("database: {enabled: true}\nredis: {enabled: false}\nstorage: {enabled: false}\nmonitor: {enabled: false}\nmessage_queue: {enabled: true, driver: memory}")))
+	t.Setenv("DATABASE_ENABLED", "false")
+	t.Setenv("MQ_ENABLED", "false")
+	t.Setenv("SERVER_HTTP_ENABLED", "true")
+	cfg, err = decodeConfig(v)
+	require.NoError(t, err)
+	for _, flag := range []*bool{cfg.Database.Enabled, cfg.Redis.Enabled, cfg.Storage.Enabled} {
+		require.NotNil(t, flag)
+		require.False(t, *flag)
+	}
+	require.False(t, cfg.Monitor.IsEnabled())
+	require.False(t, cfg.MessageQueue.Enabled)
+	require.True(t, cfg.Server.HTTP.Enabled)
+}

@@ -9,6 +9,8 @@ import (
 
 // Monitor 平台监控配置
 type Monitor struct {
+	// Enabled allows this component when requested. Nil preserves legacy configurations.
+	Enabled        *bool  `mapstructure:"enabled"`
 	ServiceName    string `mapstructure:"service_name"`
 	ServiceVersion string `mapstructure:"service_version"`
 	Tracer         otlp   `mapstructure:"tracer"`
@@ -25,6 +27,7 @@ type otlp struct {
 }
 
 func monitorBindEnv(mon *viper.Viper) {
+	_ = mon.BindEnv("enabled", "MONITOR_ENABLED")
 	_ = mon.BindEnv("service_name", "MONITOR_SERVICE_NAME")
 	_ = mon.BindEnv("service_version", "MONITOR_SERVICE_VERSION")
 	_ = mon.BindEnv("tracer.otlp_enabled", "MONITOR_TRACER_OTLP_ENABLED")
@@ -49,3 +52,6 @@ func monitorBindEnv(mon *viper.Viper) {
 	mon.SetDefault("log.otlp_protocol", string(observability.ProtocolHTTPProtobuf))
 	mon.SetDefault("log.otlp_endpoint", "127.0.0.1:4318")
 }
+
+// IsEnabled reports whether local instrumentation and configured exporters may be installed.
+func (m Monitor) IsEnabled() bool { return m.Enabled == nil || *m.Enabled }

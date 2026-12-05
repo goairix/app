@@ -311,3 +311,17 @@ docker run -p 8080:8080 app-service
 ## 📄 许可证
 
 本项目采用 MIT 许可证 - 查看 [LICENSE](LICENSE) 文件了解详情。
+
+## 可选组件与内存 MQ 迁移
+
+启动时只为已启用的业务入口装配依赖。显式关闭业务必需的组件会在监听和注册前触发 panic，错误包含入口和配置键。数据库迁移本身也需要 SQL。仅运行健康监听时请关闭迁移。
+
+旧配置省略 `message_queue.enabled` 或设置为 `false` 时曾使用内存队列。升级前应为仍需内存收发的服务设置以下配置，新旧版本均支持：
+
+```yaml
+message_queue:
+  enabled: true
+  driver: memory
+```
+
+升级后省略开关或设置为 `false` 均关闭 MQ。

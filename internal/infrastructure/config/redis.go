@@ -4,9 +4,11 @@ import "github.com/spf13/viper"
 
 // Redis redis配置
 type Redis struct {
-	Main  RedisItem `mapstructure:"main"`
-	Cache RedisItem `mapstructure:"cache"`
-	MQ    RedisItem `mapstructure:"mq"`
+	// Enabled allows this component when requested. Nil preserves legacy configurations.
+	Enabled *bool     `mapstructure:"enabled"`
+	Main    RedisItem `mapstructure:"main"`
+	Cache   RedisItem `mapstructure:"cache"`
+	MQ      RedisItem `mapstructure:"mq"`
 }
 
 type RedisItem struct {
@@ -50,6 +52,7 @@ type PoolConfig struct {
 }
 
 func redisBindEnv(d *viper.Viper) {
+	_ = d.BindEnv("enabled", "REDIS_ENABLED")
 	// 单机模式环境变量绑定
 	_ = d.BindEnv("main.host", "MAIN_REDIS_HOST")
 	_ = d.BindEnv("main.port", "MAIN_REDIS_PORT")

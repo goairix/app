@@ -20,6 +20,7 @@ type amqp struct {
 }
 
 func messageQueueBindEnv(d *viper.Viper) {
+	_ = d.BindEnv("enabled", "MQ_ENABLED")
 	_ = d.BindEnv("driver", "MQ_DRIVER")
 	_ = d.BindEnv("amqp.host", "MQ_AMQP_HOST")
 	_ = d.BindEnv("amqp.port", "MQ_AMQP_PORT")

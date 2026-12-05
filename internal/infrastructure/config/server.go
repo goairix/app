@@ -44,6 +44,11 @@ type HealthConfig struct {
 }
 
 func serverBindEnv(v *viper.Viper) {
+	_ = v.BindEnv("http.enabled", "SERVER_HTTP_ENABLED")
+	_ = v.BindEnv("grpc.enabled", "SERVER_GRPC_ENABLED")
+	_ = v.BindEnv("websocket.enabled", "SERVER_WEBSOCKET_ENABLED")
+	_ = v.BindEnv("event.enabled", "SERVER_EVENT_ENABLED")
+	_ = v.BindEnv("health.enabled", "SERVER_HEALTH_ENABLED")
 	_ = v.BindEnv("http.port", "SERVER_HTTP_PORT")
 	_ = v.BindEnv("grpc.port", "SERVER_GRPC_PORT")
 	_ = v.BindEnv("websocket.port", "SERVER_WEBSOCKET_PORT")
