@@ -17,6 +17,32 @@
 
 提交前检查本次变更的 import、构造函数参数和对外方法签名，确认没有反向依赖、绕过用例的调用或泄漏到内层的技术类型。遇到已有越层代码，新代码仍须遵守上述边界。
 
+## Go 编码规范
+
+1. 表示空接口时统一使用 `any`，禁止使用 `interface{}`。
+2. 相邻的函数或方法声明之间空一行。后一个声明有文档注释时，空行放在注释之前，注释紧贴声明。
+3. 判断错误是否匹配指定错误值时，统一使用 `errors.Is(err, target)`，禁止使用 `err == target` 或 `err != target`，以兼容包装后的错误。判断是否发生错误仍使用 `err != nil` 或 `err == nil`。需要提取具体错误类型时使用 `errors.As`。
+4. `import` 按标准库、第三方包、当前 Go 模块的本地包依次分组，相邻组之间空一行。其他 `github.com/goairix/...` 模块归入第三方组，导入别名不影响分组。
+
+```go
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"sync"
+	"time"
+
+	mqv2 "github.com/goairix/mq/v2"
+	"go.uber.org/zap"
+
+	"github.com/goairix/app/internal/di/provider"
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/migration"
+)
+```
+
 ## Go 代码注释
 
 - 重要常量、变量、结构体及其字段都必须有注释。说明它们的业务含义，并按需写明单位、取值范围或零值语义。例如，超时字段应说明单位以及设为零时的行为。
