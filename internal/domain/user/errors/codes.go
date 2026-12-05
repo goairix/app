@@ -29,7 +29,15 @@ var (
 	ErrUserQueryFailed              = domainErrors.NewUserError(CodeUserQueryFailed, "用户信息查询失败", nil)
 	ErrUserWxOpenIDEmpty            = domainErrors.NewUserError(CodeUserWxOpenIDEmpty, "OpenID为空", nil)
 	ErrUserAvatarEmpty              = domainErrors.NewUserError(CodeUserAvatarEmpty, "头像地址为空", nil)
-	ErrUserWxTelephoneParsingFailed = domainErrors.NewUserError(CodeUserWxTelephoneParseFailed, "微信手机号解析失败", nil)
-	ErrUserRegisterFailed           = domainErrors.NewUserError(CodeUserRegisterFailed, "用户注册失败", nil)
-	ErrUserTelephoneBound           = domainErrors.NewUserError(CodeUserTelephoneBound, "当前手机号已绑定其它微信用户", nil)
+	ErrUserWxTelephoneParsingFailed = domainErrors.NewUserError(
+		CodeUserWxTelephoneParseFailed,
+		"微信手机号解析失败",
+		nil,
+	)
+	ErrUserRegisterFailed = domainErrors.NewUserError(CodeUserRegisterFailed, "用户注册失败", nil)
+	ErrUserTelephoneBound = domainErrors.NewUserError(
+		CodeUserTelephoneBound,
+		"当前手机号已绑定其它微信用户",
+		nil,
+	)
 )

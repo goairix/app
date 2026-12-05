@@ -36,9 +36,17 @@ var (
 		"登录密码长度应在8到128之间",
 		nil,
 	)
-	ErrSharedPasswordInvalid                = NewShardError(CodeSharedPasswordInvalid, "无效的登录密码", nil)
-	ErrSharedPasswordGenerateFailed         = NewShardError(CodeSharedPasswordGenerateFailed, "登录密码生成失败", nil)
-	ErrSharedPasswordTooWeak                = NewShardError(CodeSharedPasswordTooWeak, "密码过于简单，请使用更复杂的密码", nil)
+	ErrSharedPasswordInvalid        = NewShardError(CodeSharedPasswordInvalid, "无效的登录密码", nil)
+	ErrSharedPasswordGenerateFailed = NewShardError(
+		CodeSharedPasswordGenerateFailed,
+		"登录密码生成失败",
+		nil,
+	)
+	ErrSharedPasswordTooWeak = NewShardError(
+		CodeSharedPasswordTooWeak,
+		"密码过于简单，请使用更复杂的密码",
+		nil,
+	)
 	ErrSharedPasswordComplexityInsufficient = NewShardError(
 		CodeSharedPasswordComplexityInsufficient,
 		"密码复杂度不足，至少包含大写字母、小写字母、数字、特殊字符中的3种",

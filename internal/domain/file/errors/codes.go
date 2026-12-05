@@ -50,8 +50,12 @@ var (
 	ErrMultipartInitFailed     = domainErrors.NewFileError(CodeFileMultipartInitFailed, "分片上传初始化失败", nil)
 	ErrMultipartUploadFailed   = domainErrors.NewFileError(CodeFileMultipartUploadFailed, "分片上传失败", nil)
 	ErrMultipartCompleteFailed = domainErrors.NewFileError(CodeFileMultipartCompleteFailed, "分片上传完成失败", nil)
-	ErrMultipartStatusFailed   = domainErrors.NewFileError(CodeFileMultipartStatusFailed, "分片上传状态查询失败", nil)
-	ErrMultipartReadFailed     = domainErrors.NewFileError(CodeFileMultipartReadFailed, "文件分片读取失败", nil)
+	ErrMultipartStatusFailed   = domainErrors.NewFileError(
+		CodeFileMultipartStatusFailed,
+		"分片上传状态查询失败",
+		nil,
+	)
+	ErrMultipartReadFailed = domainErrors.NewFileError(CodeFileMultipartReadFailed, "文件分片读取失败", nil)
 
 	// ErrFileInvalidType 文件类型和限制相关错误
 	ErrFileInvalidType  = domainErrors.NewFileError(CodeFileInvalidType, "不支持的文件类型", nil)
