@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/bytedance/sonic"
+
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
 	"github.com/goairix/app/internal/infrastructure/pkg/third_party/tts/driver"
 	"github.com/goairix/app/internal/infrastructure/pkg/websocket/message"
@@ -72,7 +73,11 @@ func (m *Manager) start(ctx context.Context, id string) error {
 		cancel()
 		return err
 	}
-	s := &session{converter: converter, cancel: cancel, done: make(chan struct{})}
+	s := &session{
+		converter: converter,
+		cancel:    cancel,
+		done:      make(chan struct{}),
+	}
 	m.mu.Lock()
 	m.sessions[id] = s
 	m.mu.Unlock()
@@ -117,7 +122,10 @@ func (m *Manager) listen(ctx context.Context, id string, results <-chan *driver.
 			if !ok {
 				return
 			}
-			if err := m.sendResult(id, SpeechResult{Content: text.Content, IsEnd: text.IsEnd}); err != nil {
+			if err := m.sendResult(id, SpeechResult{
+				Content: text.Content,
+				IsEnd:   text.IsEnd,
+			}); err != nil {
 				logger.Error(ctx, "发送识别结果失败", logger.ErrorField(err))
 				return
 			}
@@ -126,7 +134,11 @@ func (m *Manager) listen(ctx context.Context, id string, results <-chan *driver.
 			}
 		case err, ok := <-failures:
 			if ok {
-				if sendErr := m.send(id, message.TypeError, fmt.Sprintf("语音识别错误: %s", err)); sendErr != nil {
+				if sendErr := m.send(
+					id,
+					message.TypeError,
+					fmt.Sprintf("语音识别错误: %s", err),
+				); sendErr != nil {
 					logger.Error(ctx, "发送错误消息失败", logger.ErrorField(sendErr))
 				}
 			}

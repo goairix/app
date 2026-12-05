@@ -20,8 +20,16 @@ func TestUploadBodyLimits(t *testing.T) {
 		handler gin.HandlerFunc
 		limit   int64
 	}{
-		{"file", h.UploadFile, (2 << 30) + (1 << 20)},
-		{"part", h.UploadPart, (16 << 20) + (1 << 20)},
+		{
+			"file",
+			h.UploadFile,
+			(2 << 30) + (1 << 20),
+		},
+		{
+			"part",
+			h.UploadPart,
+			(16 << 20) + (1 << 20),
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			engine := gin.New()
@@ -40,7 +48,11 @@ func TestPartBodyLimitOnChunkedForm(t *testing.T) {
 	w := multipart.NewWriter(&prefix)
 	_, err := w.CreateFormFile("file", "part")
 	require.NoError(t, err)
-	req := httptest.NewRequest(http.MethodPost, "/", io.MultiReader(&prefix, strings.NewReader(strings.Repeat("x", 18<<20))))
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/",
+		io.MultiReader(&prefix, strings.NewReader(strings.Repeat("x", 18<<20))),
+	)
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	req.ContentLength = -1
 	engine := gin.New()

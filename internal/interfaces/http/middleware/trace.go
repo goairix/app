@@ -17,7 +17,12 @@ const (
 )
 
 // TraceHandler 在注册路由前安装 Gin 适配层，并返回供 http.Server 使用的追踪 handler。
-func TraceHandler(engine *gin.Engine, tp trace.TracerProvider, serverName string, opts ...otelhttp.Option) http.Handler {
+func TraceHandler(
+	engine *gin.Engine,
+	tp trace.TracerProvider,
+	serverName string,
+	opts ...otelhttp.Option,
+) http.Handler {
 	engine.Use(func(c *gin.Context) {
 		span := trace.SpanFromContext(c.Request.Context())
 		c.Set(traceIdKey, span.SpanContext().TraceID().String())
@@ -26,7 +31,14 @@ func TraceHandler(engine *gin.Engine, tp trace.TracerProvider, serverName string
 			span.SetAttributes(semconv.HTTPRoute(route))
 		} else {
 			switch c.Request.Method {
-			case http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete, http.MethodConnect, http.MethodTrace:
+			case http.MethodGet,
+				http.MethodHead,
+				http.MethodPost,
+				http.MethodPut,
+				http.MethodPatch,
+				http.MethodDelete,
+				http.MethodConnect,
+				http.MethodTrace:
 				span.SetName("HTTP " + c.Request.Method + " route not found")
 			default:
 				span.SetName("HTTP route not found")

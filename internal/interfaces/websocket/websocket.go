@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/goairix/app/internal/application/passport/dto/command"
-
 	sharedErrors "github.com/goairix/app/internal/domain/shared/errors"
 )
 
@@ -37,7 +36,10 @@ func (ws *WebSocket) Authenticate(r *http.Request) (string, error) {
 		return "", sharedErrors.ErrCommonUnauthorized
 	}
 
-	user, err := ws.passport.VerifyToken(r.Context(), &command.VerifyTokenCommand{UserType: "user", Token: token})
+	user, err := ws.passport.VerifyToken(r.Context(), &command.VerifyTokenCommand{
+		UserType: "user",
+		Token:    token,
+	})
 	if err != nil {
 		return "", err
 	}

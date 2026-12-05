@@ -18,14 +18,19 @@ type blockingStream struct {
 	stops   atomic.Int64
 }
 
-func (s *blockingStream) StartStreamRecognition(context.Context, driver.SpeechRecognitionConfig) (chan *driver.Text, chan error, error) {
+func (s *blockingStream) StartStreamRecognition(
+	context.Context,
+	driver.SpeechRecognitionConfig,
+) (chan *driver.Text, chan error, error) {
 	return make(chan *driver.Text), make(chan error), nil
 }
+
 func (s *blockingStream) GetInitCompleteChan() chan struct{} {
 	ready := make(chan struct{})
 	close(ready)
 	return ready
 }
+
 func (s *blockingStream) StopStreamRecognition(context.Context) error {
 	if s.stops.Add(1) == 1 {
 		close(s.closing)
@@ -35,9 +40,21 @@ func (s *blockingStream) StopStreamRecognition(context.Context) error {
 }
 
 func TestDisconnectJoinsResultListenerAndReleasesSessionOnce(t *testing.T) {
-	stream := &blockingStream{closing: make(chan struct{}), release: make(chan struct{})}
+	stream := &blockingStream{
+		closing: make(chan struct{}),
+		release: make(chan struct{}),
+	}
 	var starts int
-	m := NewManager("pcm", func(context.Context) (driver.SpeechTextConverter, error) { starts++; return stream, nil }, func(string, message.Type, string) error { return nil })
+	m := NewManager(
+		"pcm",
+		func(context.Context) (driver.SpeechTextConverter, error) {
+			starts++
+			return stream, nil
+		},
+		func(string, message.Type, string) error {
+			return nil
+		},
+	)
 	ctx, cancel := context.WithCancel(t.Context())
 	for range 2 {
 		if err := m.HandleSpeechMessage(ctx, "client", []byte(`{"action":"start"}`)); err != nil {
@@ -54,7 +71,10 @@ func TestDisconnectJoinsResultListenerAndReleasesSessionOnce(t *testing.T) {
 		t.Fatal("recognition result listener did not react to cancellation")
 	}
 	done := make(chan struct{})
-	go func() { m.Disconnect("client"); close(done) }()
+	go func() {
+		m.Disconnect("client")
+		close(done)
+	}()
 	if m.lookup("client") == nil {
 		t.Fatal("session removed while its stream was closing")
 	}
@@ -66,6 +86,10 @@ func TestDisconnectJoinsResultListenerAndReleasesSessionOnce(t *testing.T) {
 	}
 	m.Disconnect("client")
 	if m.lookup("client") != nil || stream.stops.Load() != 1 {
-		t.Fatalf("sessions=%d, stream stops=%d", len(m.sessions), stream.stops.Load())
+		t.Fatalf(
+			"sessions=%d, stream stops=%d",
+			len(m.sessions),
+			stream.stops.Load(),
+		)
 	}
 }

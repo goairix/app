@@ -81,11 +81,17 @@ func (svc *FileService) FileInfo(ctx context.Context, req *v1.FileInfoRequest) (
 	}, nil
 }
 
-func (svc *FileService) FileReference(ctx context.Context, req *v1.FileReferenceRequest) (*v1.FileReferenceResponse, error) {
+func (svc *FileService) FileReference(
+	ctx context.Context,
+	req *v1.FileReferenceRequest,
+) (*v1.FileReferenceResponse, error) {
 	return nil, nil
 }
 
-func (svc *FileService) RevokeFileReference(ctx context.Context, req *v1.RevokeFileReferenceRequest) (*v1.RevokeFileReferenceResponse, error) {
+func (svc *FileService) RevokeFileReference(
+	ctx context.Context,
+	req *v1.RevokeFileReferenceRequest,
+) (*v1.RevokeFileReferenceResponse, error) {
 	return nil, nil
 }
 

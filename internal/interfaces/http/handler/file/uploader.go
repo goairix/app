@@ -78,8 +78,13 @@ func (c *UploaderHandler) UploadFile(ctx *gin.Context) {
 	defer span.End()
 
 	policy := config.AmsFileAllow
-	maxSize := max(policy.Image.AllowCapacitySize, policy.Audio.AllowCapacitySize, policy.Video.AllowCapacitySize,
-		policy.Document.AllowCapacitySize, policy.Compressed.AllowCapacitySize)
+	maxSize := max(
+		policy.Image.AllowCapacitySize,
+		policy.Audio.AllowCapacitySize,
+		policy.Video.AllowCapacitySize,
+		policy.Document.AllowCapacitySize,
+		policy.Compressed.AllowCapacitySize,
+	)
 	header := uploadForm(ctx, spanCtx, maxSize.ToInt())
 	if header == nil {
 		return
@@ -137,7 +142,13 @@ func (c *UploaderHandler) UploadPart(ctx *gin.Context) {
 		return
 	}
 
-	res, err := c.uploaderService.UploadPart(spanCtx, filePath, uploadID, partNumber, header)
+	res, err := c.uploaderService.UploadPart(
+		spanCtx,
+		filePath,
+		uploadID,
+		partNumber,
+		header,
+	)
 	if err != nil {
 		ctx.JSON(http.StatusOK, api.Fail(spanCtx, err.Error(), api.CodeFail))
 		return
@@ -157,7 +168,11 @@ func (c *UploaderHandler) CompleteMultipartUpload(ctx *gin.Context) {
 		return
 	}
 
-	file, err := c.uploaderService.CompleteMultipartUpload(spanCtx, req.UploadID, fileReq.PartList(req.Parts).ToAppDTO())
+	file, err := c.uploaderService.CompleteMultipartUpload(
+		spanCtx,
+		req.UploadID,
+		fileReq.PartList(req.Parts).ToAppDTO(),
+	)
 	if err != nil {
 		ctx.JSON(http.StatusOK, api.Fail(spanCtx, err.Error(), api.CodeFail))
 		return

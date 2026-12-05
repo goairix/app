@@ -28,8 +28,17 @@ type Manager struct {
 }
 
 // NewManager binds the stream factory and output to this listener's resources.
-func NewManager(format string, create func(context.Context) (driver.SpeechTextConverter, error), send func(string, message.Type, string) error) *Manager {
-	return &Manager{sessions: make(map[string]*session), format: format, create: create, send: send}
+func NewManager(
+	format string,
+	create func(context.Context) (driver.SpeechTextConverter, error),
+	send func(string, message.Type, string) error,
+) *Manager {
+	return &Manager{
+		sessions: make(map[string]*session),
+		format:   format,
+		create:   create,
+		send:     send,
+	}
 }
 
 func (m *Manager) lookup(id string) *session {

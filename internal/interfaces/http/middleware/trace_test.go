@@ -32,7 +32,12 @@ func TestTraceHandlerCustomHeaders(t *testing.T) {
 		}
 	}()
 	engine := gin.New()
-	handler := middleware.TraceHandler(engine, tp, "test", httptrace.WithLegacyHeaderNames("X-Request-Trace", "X-Request-Span"))
+	handler := middleware.TraceHandler(
+		engine,
+		tp,
+		"test",
+		httptrace.WithLegacyHeaderNames("X-Request-Trace", "X-Request-Span"),
+	)
 	engine.GET("/", func(c *gin.Context) {
 		c.String(http.StatusOK, "%s", c.GetString("X-Trace-Id"))
 	})
@@ -74,7 +79,8 @@ func TestTraceHandler(t *testing.T) {
 	const traceID = "0123456789abcdef0123456789abcdef"
 	engine.GET("/files/:id", func(c *gin.Context) {
 		ctx := c.Request.Context()
-		if got := c.GetString("X-Trace-Id"); got != traceID || trace.SpanContextFromContext(ctx).TraceID().String() != got {
+		if got := c.GetString("X-Trace-Id"); got != traceID ||
+			trace.SpanContextFromContext(ctx).TraceID().String() != got {
 			t.Errorf("trace ID = %q", got)
 		}
 		logger.Info(ctx, "file request")
@@ -118,20 +124,50 @@ func TestTraceHandler(t *testing.T) {
 		method, path  string
 		status, count int
 	}{
-		{"OPTIONS", "/files/123", 204, 1},
-		{"GET", "/missing/123", 404, 2},
-		{"GET", "/panic", 500, 3},
-		{"CUSTOM", "/missing/456", 404, 4},
+		{
+			"OPTIONS",
+			"/files/123",
+			204,
+			1,
+		},
+		{
+			"GET",
+			"/missing/123",
+			404,
+			2,
+		},
+		{
+			"GET",
+			"/panic",
+			500,
+			3,
+		},
+		{
+			"CUSTOM",
+			"/missing/456",
+			404,
+			4,
+		},
 	} {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(tc.method, tc.path, nil))
 		if w.Code != tc.status || len(rec.Ended()) != tc.count {
-			t.Fatalf("%s %s: status %d, spans %d", tc.method, tc.path, w.Code, len(rec.Ended()))
+			t.Fatalf(
+				"%s %s: status %d, spans %d",
+				tc.method,
+				tc.path,
+				w.Code,
+				len(rec.Ended()),
+			)
 		}
 	}
 	spans = rec.Ended()
 	if spans[1].Name() != "HTTP GET route not found" || spans[2].Status().Code != codes.Error {
-		t.Fatalf("404 name=%s, recovery status=%v", spans[1].Name(), spans[2].Status())
+		t.Fatalf(
+			"404 name=%s, recovery status=%v",
+			spans[1].Name(),
+			spans[2].Status(),
+		)
 	}
 	if name := spans[3].Name(); name != "HTTP route not found" {
 		t.Fatalf("unrecognized method span name = %q", name)
