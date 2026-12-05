@@ -107,7 +107,13 @@ func (c *TypedCache[T]) valueTTL(ttl time.Duration, tags []string) time.Duration
 }
 
 // Set 写入缓存
-func (c *TypedCache[T]) Set(ctx context.Context, base string, val T, ttl time.Duration, tags ...string) error {
+func (c *TypedCache[T]) Set(
+	ctx context.Context,
+	base string,
+	val T,
+	ttl time.Duration,
+	tags ...string,
+) error {
 	key, err := c.buildKey(ctx, base, tags)
 	if err != nil {
 		return err
@@ -144,7 +150,13 @@ func (c *TypedCache[T]) BatchDeleteByPrefix(ctx context.Context, prefix string) 
 }
 
 // GetOrLoad 旁路缓存 + 单航班防击穿
-func (c *TypedCache[T]) GetOrLoad(ctx context.Context, base string, ttl time.Duration, loader func(context.Context) (T, error), tags ...string) (T, error) {
+func (c *TypedCache[T]) GetOrLoad(
+	ctx context.Context,
+	base string,
+	ttl time.Duration,
+	loader func(context.Context) (T, error),
+	tags ...string,
+) (T, error) {
 	var zero T
 	key, err := c.buildKey(ctx, base, tags)
 	if err != nil {

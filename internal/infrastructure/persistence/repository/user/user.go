@@ -37,7 +37,10 @@ type userRepository struct {
 	avatarPaths       *userAdapter.AvatarPaths
 }
 
-func NewUserRepository(txManager transactions.TransactionManager, avatarPaths *userAdapter.AvatarPaths) repository.UserRepository {
+func NewUserRepository(
+	txManager transactions.TransactionManager,
+	avatarPaths *userAdapter.AvatarPaths,
+) repository.UserRepository {
 	return &userRepository{
 		baseTraceSpanName:   "infrastructure.persistence.repository.user.UserRepository",
 		AccountStatusReader: NewAccountStatusReader(txManager),
@@ -149,7 +152,8 @@ func (repo *userRepository) UpdateWeChatBinding(ctx context.Context, u *model.Us
 		if row.Telephone != u.Telephone.Value() {
 			return userErrors.ErrUserTelephoneBound
 		}
-		binding, err := repo.userFromModel(&row).WeChatBindingForLogin(u.WxMiniProgramOpenID.Value(), u.WxUnionID.Value())
+		binding, err := repo.userFromModel(&row).
+			WeChatBindingForLogin(u.WxMiniProgramOpenID.Value(), u.WxUnionID.Value())
 		if err != nil {
 			return err
 		}
@@ -172,7 +176,9 @@ func (repo *userRepository) ChangeStatus(ctx context.Context, id uuid.UUID, stat
 	defer span.End()
 
 	tx := repo.txManager.GetTx(spanCtx)
-	result := tx.Model(&user.User{}).Where("id = ?", id).Update("status", sharedVO.BinaryStatusByBool(status.Bool()).Uint())
+	result := tx.Model(&user.User{}).
+		Where("id = ?", id).
+		Update("status", sharedVO.BinaryStatusByBool(status.Bool()).Uint())
 	if result.Error != nil || result.RowsAffected > 0 {
 		return result.Error
 	}
@@ -186,7 +192,10 @@ func (repo *userRepository) ChangeStatus(ctx context.Context, id uuid.UUID, stat
 
 // IsEnabled 只读账号状态，并兼容历史记录中用于表示启用的非零值。
 func (repo *AccountStatusReader) IsEnabled(ctx context.Context, id uuid.UUID) (bool, error) {
-	spanCtx, span := trace.Tracer().Start(ctx, "infrastructure.persistence.repository.user.UserRepository.IsEnabled")
+	spanCtx, span := trace.Tracer().Start(
+		ctx,
+		"infrastructure.persistence.repository.user.UserRepository.IsEnabled",
+	)
 	defer span.End()
 
 	var row user.User

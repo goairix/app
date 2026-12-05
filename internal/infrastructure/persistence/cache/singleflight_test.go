@@ -37,7 +37,11 @@ func TestSingleflightCancellation(t *testing.T) {
 		var value string
 		var err error
 		live.Go(func() {
-			value, err = group.Do(t.Context(), "same", func() (string, error) { return "fresh", nil })
+			value, err = group.Do(
+				t.Context(),
+				"same",
+				func() (string, error) { return "fresh", nil },
+			)
 		})
 		synctest.Wait()
 		cancelWaiter()
@@ -53,6 +57,10 @@ func TestSingleflightCancellation(t *testing.T) {
 func TestSingleflightPanicReachesRequest(t *testing.T) {
 	var group SFGroup[string]
 	require.PanicsWithValue(t, "load failed", func() {
-		_, _ = group.Do(t.Context(), "key", func() (string, error) { panic("load failed") })
+		_, _ = group.Do(
+			t.Context(),
+			"key",
+			func() (string, error) { panic("load failed") },
+		)
 	})
 }

@@ -37,7 +37,11 @@ func (s *profileStore) ChangeStatus(_ context.Context, _ uuid.UUID, status share
 }
 
 func TestUserRepositoryWithoutCache(t *testing.T) {
-	require.IsType(t, userRepo.NewUserRepository(nil, nil), NewCachedUserRepository(nil, nil, nil))
+	require.IsType(
+		t,
+		userRepo.NewUserRepository(nil, nil),
+		NewCachedUserRepository(nil, nil, nil),
+	)
 }
 
 func TestProfileLoadCannotRestoreInvalidatedStatus(t *testing.T) {
@@ -47,7 +51,10 @@ func TestProfileLoadCannotRestoreInvalidatedStatus(t *testing.T) {
 	profiles := driver.NewMemoryCache()
 	t.Cleanup(func() { require.NoError(t, profiles.Close()) })
 	repo := NewCachedUserRepository(nil, nil, profiles).(*cachedUserRepository)
-	store := &profileStore{user: model.User{ID: uuid.New(), Status: sharedVO.BinaryStatusTrue}}
+	store := &profileStore{user: model.User{
+		ID:     uuid.New(),
+		Status: sharedVO.BinaryStatusTrue,
+	}}
 	repo.UserRepository = store
 	ctx := t.Context()
 	var updateErr error

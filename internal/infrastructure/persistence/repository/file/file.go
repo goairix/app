@@ -23,14 +23,21 @@ type fileRepository struct {
 	txManager         transactions.TransactionManager
 }
 
-func NewFileRepository(txManager transactions.TransactionManager, st *storage.Storage) fileDomainRepository.FileRepository {
-	return &fileRepository{storage: st,
+func NewFileRepository(
+	txManager transactions.TransactionManager,
+	st *storage.Storage,
+) fileDomainRepository.FileRepository {
+	return &fileRepository{
+		storage:           st,
 		baseTraceSpanName: "infrastructure.persistence.repository.file.FileRepository",
 		txManager:         txManager,
 	}
 }
 
-func (repo *fileRepository) FindList(ctx context.Context, query fileDomainRepository.FileQuery) ([]model.File, int64, error) {
+func (repo *fileRepository) FindList(
+	ctx context.Context,
+	query fileDomainRepository.FileQuery,
+) ([]model.File, int64, error) {
 	tx := repo.txManager.GetTx(ctx)
 
 	// 构建查询条件

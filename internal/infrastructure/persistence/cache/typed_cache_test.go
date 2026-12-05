@@ -72,7 +72,13 @@ func testTagGeneration(t *testing.T, backend contracts.Cache) {
 	// A legacy persistent counter and stale zero-generation data may survive a deployment.
 	require.NoError(t, backend.Set(ctx, key, []byte("1"), 0))
 	for _, generation := range []string{"0", "1"} {
-		require.NoError(t, backend.Set(ctx, "ns:user|k:id|t:profile:"+generation, []byte(`"legacy"`), time.Minute))
+		err := backend.Set(
+			ctx,
+			"ns:user|k:id|t:profile:"+generation,
+			[]byte(`"legacy"`),
+			time.Minute,
+		)
+		require.NoError(t, err)
 	}
 
 	var updateErr error

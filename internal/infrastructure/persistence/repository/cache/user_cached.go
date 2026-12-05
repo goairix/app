@@ -41,7 +41,11 @@ type cachedUserRepository struct {
 }
 
 // NewCachedUserRepository 仅在有缓存后端时缓存用户资料，认证查询始终使用 SQL。
-func NewCachedUserRepository(txManager transactions.TransactionManager, avatarPaths *userAdapter.AvatarPaths, backend contracts.Cache) userDomainRepo.UserRepository {
+func NewCachedUserRepository(
+	txManager transactions.TransactionManager,
+	avatarPaths *userAdapter.AvatarPaths,
+	backend contracts.Cache,
+) userDomainRepo.UserRepository {
 	repo := userRepository.NewUserRepository(txManager, avatarPaths)
 	if backend == nil {
 		return repo
@@ -97,16 +101,22 @@ func (r *cachedUserRepository) FindById(ctx context.Context, id uuid.UUID) (*mod
 		return r.UserRepository.FindById(ctx, id)
 	}
 	// GetOrLoad 在查询数据库前固定标签版本，并发更新后的新版本不会读到旧查询的回填。
-	dto, err := r.cache.GetOrLoad(ctx, "id:"+id.String(), r.cacheTTL, func(ctx context.Context) (userCacheDTO, error) {
-		u, err := r.UserRepository.FindById(ctx, id)
-		if err != nil {
-			return userCacheDTO{}, err
-		}
-		if u == nil || u.ID == uuid.Nil {
-			return userCacheDTO{}, errUserCacheMiss
-		}
-		return *r.toDTO(ctx, u), nil
-	}, "user:"+id.String())
+	dto, err := r.cache.GetOrLoad(
+		ctx,
+		"id:"+id.String(),
+		r.cacheTTL,
+		func(ctx context.Context) (userCacheDTO, error) {
+			u, err := r.UserRepository.FindById(ctx, id)
+			if err != nil {
+				return userCacheDTO{}, err
+			}
+			if u == nil || u.ID == uuid.Nil {
+				return userCacheDTO{}, errUserCacheMiss
+			}
+			return *r.toDTO(ctx, u), nil
+		},
+		"user:"+id.String(),
+	)
 	if errors.Is(err, errUserCacheMiss) {
 		return &model.User{}, nil
 	}

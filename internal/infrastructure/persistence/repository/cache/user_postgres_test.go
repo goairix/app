@@ -4,8 +4,6 @@ import (
 	"os"
 	"testing"
 
-	"github.com/goairix/app/internal/infrastructure/persistence/cache/driver"
-
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
@@ -18,6 +16,7 @@ import (
 	"github.com/goairix/app/internal/domain/user/valueobject"
 	userAdapter "github.com/goairix/app/internal/infrastructure/adapter/user"
 	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/driver"
 	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
 	"github.com/goairix/app/internal/infrastructure/pkg/storage"
 )
@@ -100,13 +99,25 @@ func TestAccountWritesAndLoginLookupsAcrossInstances(t *testing.T) {
 	require.Equal(t, official, current.WxOfficialOpenID)
 	wrongTel := *current
 	wrongTel.Telephone, _ = sharedVO.NewTelephone("13800138001")
-	require.ErrorIs(t, writer.UpdateWeChatBinding(ctx, &wrongTel), userErrors.ErrUserTelephoneBound)
+	require.ErrorIs(
+		t,
+		writer.UpdateWeChatBinding(ctx, &wrongTel),
+		userErrors.ErrUserTelephoneBound,
+	)
 	wrongOpenID := *current
 	wrongOpenID.WxMiniProgramOpenID, _ = valueobject.NewWxMiniProgramOpenID("other")
-	require.ErrorIs(t, writer.UpdateWeChatBinding(ctx, &wrongOpenID), userErrors.ErrUserTelephoneBound)
+	require.ErrorIs(
+		t,
+		writer.UpdateWeChatBinding(ctx, &wrongOpenID),
+		userErrors.ErrUserTelephoneBound,
+	)
 
 	require.NoError(t, writer.ChangeStatus(ctx, id, sharedVO.BinaryStatusFalse))
-	require.ErrorIs(t, reader.UpdateWeChatBinding(ctx, warmed), userErrors.ErrUserDisabled)
+	require.ErrorIs(
+		t,
+		reader.UpdateWeChatBinding(ctx, warmed),
+		userErrors.ErrUserDisabled,
+	)
 	enabled, err := reader.IsEnabled(ctx, id)
 	require.NoError(t, err)
 	require.False(t, enabled)
@@ -128,10 +139,26 @@ func TestAccountWritesAndLoginLookupsAcrossInstances(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, enabled)
 	// 外部同步更改 OpenID 后，两种平台的旧索引都不能继续解析为当前账号。
-	require.NoError(t, db.Exec(`UPDATE users SET wx_mini_program_openid = ?, wx_official_openid = ? WHERE id = ?`, "new-mini", "new-official", id).Error)
+	require.NoError(
+		t,
+		db.Exec(
+			`UPDATE users SET wx_mini_program_openid = ?, wx_official_openid = ? WHERE id = ?`,
+			"new-mini",
+			"new-official",
+			id,
+		).Error,
+	)
 	for _, lookup := range []struct{ platform, oldID, newID string }{
-		{passportVO.PlatformWxMinioProgram.String(), mini.Value(), "new-mini"},
-		{passportVO.PlatformWxOfficial.String(), official.Value(), "new-official"},
+		{
+			passportVO.PlatformWxMinioProgram.String(),
+			mini.Value(),
+			"new-mini",
+		},
+		{
+			passportVO.PlatformWxOfficial.String(),
+			official.Value(),
+			"new-official",
+		},
 	} {
 		old, err := reader.FindByOpenId(ctx, lookup.platform, lookup.oldID)
 		require.NoError(t, err)
@@ -140,9 +167,17 @@ func TestAccountWritesAndLoginLookupsAcrossInstances(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, id, found.ID)
 	}
-	require.ErrorIs(t, writer.UpdateWeChatBinding(ctx, warmed), userErrors.ErrUserTelephoneBound)
+	require.ErrorIs(
+		t,
+		writer.UpdateWeChatBinding(ctx, warmed),
+		userErrors.ErrUserTelephoneBound,
+	)
 	missing := uuid.New()
-	require.ErrorIs(t, writer.ChangeStatus(ctx, missing, sharedVO.BinaryStatusFalse), userErrors.ErrUserNotFound)
+	require.ErrorIs(
+		t,
+		writer.ChangeStatus(ctx, missing, sharedVO.BinaryStatusFalse),
+		userErrors.ErrUserNotFound,
+	)
 	enabled, err = reader.IsEnabled(ctx, missing)
 	require.ErrorIs(t, err, userErrors.ErrUserNotFound)
 	require.False(t, enabled)

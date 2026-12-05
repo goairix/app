@@ -94,7 +94,15 @@ func (repo *adminRepository) Save(ctx context.Context, admin *model.Admin) error
 
 	// 显式写入零值以撤销权限；已有密码只由 ChangePassword 修改。
 	row.ID = admin.ID
-	result := tx.Model(&row).Select("Username", "RealName", "Telephone", "Remark", "IsSuper", "Status", "UpdatedAt").Updates(&row)
+	result := tx.Model(&row).Select(
+		"Username",
+		"RealName",
+		"Telephone",
+		"Remark",
+		"IsSuper",
+		"Status",
+		"UpdatedAt",
+	).Updates(&row)
 	if result.Error != nil || result.RowsAffected > 0 {
 		return result.Error
 	}

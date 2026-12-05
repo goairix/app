@@ -25,7 +25,10 @@ func NewRedisCache() *Redis {
 
 // NewRedisWithClient binds profile caching to the acquired connection and startup key prefix.
 func NewRedisWithClient(client redis.UniversalClient, prefix string) *Redis {
-	return &Redis{client: client, keyPrefix: prefix}
+	return &Redis{
+		client:    client,
+		keyPrefix: prefix,
+	}
 }
 
 func (r *Redis) Exists(ctx context.Context, key string) (bool, error) {
@@ -79,7 +82,13 @@ return ARGV[1]
 `)
 
 func (r *Redis) TagVersion(ctx context.Context, key string, seed []byte, ttl time.Duration) ([]byte, error) {
-	version, err := tagVersionScript.Run(ctx, r.client, []string{r.key(key)}, seed, ttl.Milliseconds()).Text()
+	version, err := tagVersionScript.Run(
+		ctx,
+		r.client,
+		[]string{r.key(key)},
+		seed,
+		ttl.Milliseconds(),
+	).Text()
 	return []byte(version), err
 }
 

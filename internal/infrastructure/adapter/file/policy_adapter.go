@@ -14,17 +14,18 @@ func NewFilePolicyAdapter() domainPort.FilePolicy {
 }
 
 func (a *PolicyAdapter) Allow(mediaType valueobject.MediaType) ([]string, int64) {
+	allowed := &infraConfig.AmsFileAllow
 	switch mediaType {
 	case valueobject.MediaTypeImage:
-		return infraConfig.AmsFileAllow.Image.AllowMimeType, infraConfig.AmsFileAllow.Image.AllowCapacitySize.ToInt()
+		return allowed.Image.AllowMimeType, allowed.Image.AllowCapacitySize.ToInt()
 	case valueobject.MediaTypeAudio:
-		return infraConfig.AmsFileAllow.Audio.AllowMimeType, infraConfig.AmsFileAllow.Audio.AllowCapacitySize.ToInt()
+		return allowed.Audio.AllowMimeType, allowed.Audio.AllowCapacitySize.ToInt()
 	case valueobject.MediaTypeVideo:
-		return infraConfig.AmsFileAllow.Video.AllowMimeType, infraConfig.AmsFileAllow.Video.AllowCapacitySize.ToInt()
+		return allowed.Video.AllowMimeType, allowed.Video.AllowCapacitySize.ToInt()
 	case valueobject.MediaTypeDocument:
-		return infraConfig.AmsFileAllow.Document.AllowMimeType, infraConfig.AmsFileAllow.Document.AllowCapacitySize.ToInt()
+		return allowed.Document.AllowMimeType, allowed.Document.AllowCapacitySize.ToInt()
 	case valueobject.MediaTypeCompressed:
-		return infraConfig.AmsFileAllow.Compressed.AllowMimeType, infraConfig.AmsFileAllow.Compressed.AllowCapacitySize.ToInt()
+		return allowed.Compressed.AllowMimeType, allowed.Compressed.AllowCapacitySize.ToInt()
 	default:
 		return nil, 0
 	}

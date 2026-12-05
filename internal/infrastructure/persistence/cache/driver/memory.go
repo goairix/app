@@ -67,7 +67,10 @@ func (m *Memory) Set(_ context.Context, key string, val []byte, ttl time.Duratio
 	if ttl > 0 {
 		exp = time.Now().Add(ttl)
 	}
-	m.items[key] = memoryItem{val: val, expireAt: exp}
+	m.items[key] = memoryItem{
+		val:      val,
+		expireAt: exp,
+	}
 	return nil
 }
 
@@ -96,12 +99,21 @@ func (m *Memory) TagVersion(_ context.Context, key string, seed []byte, ttl time
 	if it, ok := m.items[key]; ok && now.Before(it.expireAt) {
 		return it.val, nil
 	}
-	m.items[key] = memoryItem{val: seed, expireAt: now.Add(ttl)}
+	m.items[key] = memoryItem{
+		val:      seed,
+		expireAt: now.Add(ttl),
+	}
 	return seed, nil
 }
 
 // Close stops expiry scans before releasing the profile cache.
-func (m *Memory) Close() error { m.once.Do(func() { close(m.gcStop); <-m.done }); return nil }
+func (m *Memory) Close() error {
+	m.once.Do(func() {
+		close(m.gcStop)
+		<-m.done
+	})
+	return nil
+}
 
 func scanExpired(owner weak.Pointer[Memory], stop <-chan struct{}, done chan<- struct{}) {
 	ticker := time.NewTicker(time.Minute)

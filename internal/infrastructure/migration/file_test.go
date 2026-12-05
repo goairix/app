@@ -29,18 +29,24 @@ func TestMultipartExpiryMigrationPreservesExistingUploads(t *testing.T) {
 	schema := `"upload_test_` + uuid.NewString() + `"`
 	require.NoError(t, tx.Exec("CREATE SCHEMA "+schema).Error)
 	require.NoError(t, tx.Exec("SET LOCAL search_path TO "+schema).Error)
-	require.NoError(t, tx.Exec("CREATE TABLE files_multipart_uploads (upload_id text PRIMARY KEY, status smallint NOT NULL)").Error)
+	require.NoError(
+		t,
+		tx.Exec(
+			"CREATE TABLE files_multipart_uploads (upload_id text PRIMARY KEY, status smallint NOT NULL)",
+		).Error,
+	)
 	require.NoError(t, tx.Exec("INSERT INTO files_multipart_uploads VALUES ('legacy', 1)").Error)
 
 	step := fileMigrations[1]
 	require.NoError(t, step.Migrate(tx))
 	require.NoError(t, step.Migrate(tx))
 	require.True(t, tx.Migrator().HasIndex(&file.MultipartUpload{}, "file_mu_expiry_idx"))
+	const countLegacy = "SELECT count(*) FROM files_multipart_uploads WHERE upload_id='legacy' AND status=1"
 	var preserved int
-	require.NoError(t, tx.Raw("SELECT count(*) FROM files_multipart_uploads WHERE upload_id='legacy' AND status=1 AND expires_at IS NULL").Scan(&preserved).Error)
+	require.NoError(t, tx.Raw(countLegacy+" AND expires_at IS NULL").Scan(&preserved).Error)
 	require.Equal(t, 1, preserved)
 	require.NoError(t, step.Rollback(tx))
 	require.False(t, tx.Migrator().HasColumn(&file.MultipartUpload{}, "ExpiresAt"))
-	require.NoError(t, tx.Raw("SELECT count(*) FROM files_multipart_uploads WHERE upload_id='legacy' AND status=1").Scan(&preserved).Error)
+	require.NoError(t, tx.Raw(countLegacy).Scan(&preserved).Error)
 	require.Equal(t, 1, preserved)
 }

@@ -16,9 +16,21 @@ func TestUserFromModelRestoresStatus(t *testing.T) {
 		stored  uint8
 		enabled bool
 	}{
-		{"disabled", 0, false},
-		{"enabled", 1, true},
-		{"legacy nonzero", 255, true},
+		{
+			"disabled",
+			0,
+			false,
+		},
+		{
+			"enabled",
+			1,
+			true,
+		},
+		{
+			"legacy nonzero",
+			255,
+			true,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			u := repo.userFromModel(&entity.User{Status: tc.stored})

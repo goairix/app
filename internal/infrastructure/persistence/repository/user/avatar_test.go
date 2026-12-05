@@ -19,9 +19,18 @@ func TestAvatarDatabaseRoundTripWithoutCDN(t *testing.T) {
 	require.NoError(t, err)
 	repo := userRepository{avatarPaths: userAdapter.NewAvatarPaths(st)}
 	for _, tc := range []struct{ stored, want string }{
-		{"", "static/avatar.png"},
-		{"portraits/u.png", "portraits/u.png"},
-		{"https://files.example/portraits/u.png?token=old", "portraits/u.png"},
+		{
+			"",
+			"static/avatar.png",
+		},
+		{
+			"portraits/u.png",
+			"portraits/u.png",
+		},
+		{
+			"https://files.example/portraits/u.png?token=old",
+			"portraits/u.png",
+		},
 	} {
 		u := repo.userFromModel(&entity.User{Avatar: tc.stored})
 		require.Equal(t, tc.want, repo.avatarPaths.PublicURL(t.Context(), u.Avatar))

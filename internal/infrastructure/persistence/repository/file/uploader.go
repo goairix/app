@@ -4,10 +4,9 @@ import (
 	"context"
 	"time"
 
-	"gorm.io/gorm/clause"
-
 	"github.com/pkg/errors"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/goairix/app/internal/domain/file/model"
 	"github.com/goairix/app/internal/domain/file/repository"
@@ -48,7 +47,11 @@ func (repo *uploaderRepository) CreateMultipartUpload(ctx context.Context, mu *m
 	return nil
 }
 
-func (repo *uploaderRepository) LockPendingMultipartUpload(ctx context.Context, id string, skipBusy bool) (*model.MultipartUpload, error) {
+func (repo *uploaderRepository) LockPendingMultipartUpload(
+	ctx context.Context,
+	id string,
+	skipBusy bool,
+) (*model.MultipartUpload, error) {
 	var mu file.MultipartUpload
 	lock := clause.Locking{Strength: "UPDATE"}
 	db := repo.txManager.GetTx(ctx)
@@ -67,10 +70,20 @@ func (repo *uploaderRepository) LockPendingMultipartUpload(ctx context.Context, 
 	return repo.multipartUploadFormModel(&mu), nil
 }
 
-func (repo *uploaderRepository) CleanupCandidates(ctx context.Context, now time.Time, after string, limit int) ([]string, error) {
+func (repo *uploaderRepository) CleanupCandidates(
+	ctx context.Context,
+	now time.Time,
+	after string,
+	limit int,
+) ([]string, error) {
 	var ids []string
 	err := repo.txManager.GetTx(ctx).Model(&file.MultipartUpload{}).
-		Where("status = ? AND (expires_at IS NULL OR expires_at <= ?) AND upload_id > ?", model.MultipartPending, now, after).
+		Where(
+			"status = ? AND (expires_at IS NULL OR expires_at <= ?) AND upload_id > ?",
+			model.MultipartPending,
+			now,
+			after,
+		).
 		Order("upload_id").Limit(limit).Pluck("upload_id", &ids).Error
 	return ids, err
 }

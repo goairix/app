@@ -38,7 +38,12 @@ func TestAdminSave(t *testing.T) {
 	require.NoError(t, err)
 	password, err := sharedVO.NewPassword("Review-Password-2026")
 	require.NoError(t, err)
-	admin := &model.Admin{Username: username, SafePassword: password, Status: sharedVO.BinaryStatusTrue, IsSuper: sharedVO.BinaryStatusTrue}
+	admin := &model.Admin{
+		Username:     username,
+		SafePassword: password,
+		Status:       sharedVO.BinaryStatusTrue,
+		IsSuper:      sharedVO.BinaryStatusTrue,
+	}
 	require.NoError(t, repo.Save(ctx, admin))
 	require.NotZero(t, admin.ID)
 	created, err := repo.FindByUsername(ctx, username)
