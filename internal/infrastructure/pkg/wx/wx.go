@@ -7,10 +7,12 @@ import (
 	"time"
 
 	"github.com/goairix/wx/v2/miniapp"
+	"github.com/goairix/wx/v2/miniapp/auth"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
 	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/pkg/logger"
 	wxCache "github.com/goairix/app/internal/infrastructure/pkg/wx/cache"
 )
 
@@ -63,11 +65,11 @@ func (l *Login) IDsByCode(ctx context.Context, code string) (openID, unionID str
 		cacheKey = l.keyPrefix + ":" + cacheKey
 	}
 
-	if l.client.Exists(ctx, cacheKey).Val() > 0 {
-		cacheSessionKey := l.client.Get(ctx, cacheKey).Val()
-		sessionCacheKey := "wx:mini_program_session_key:" + cacheSessionKey
-		session := l.client.HGetAll(ctx, sessionCacheKey).Val()
-		return session["openid"], session["union_id"], nil
+	if sessionID, err := l.client.Get(ctx, cacheKey).Result(); err == nil {
+		session, err := l.client.HGetAll(ctx, "wx:mini_program_session_key:"+sessionID).Result()
+		if err == nil && session["openid"] != "" {
+			return session["openid"], session["union_id"], nil
+		}
 	}
 
 	miniApp, clientErr := l.miniProgram()
@@ -79,18 +81,28 @@ func (l *Login) IDsByCode(ctx context.Context, code string) (openID, unionID str
 		return "", "", sessionErr
 	}
 
-	cacheSessionKey := uuid.NewString()
-	sessionCacheKey := "wx:mini_program_session_key:" + cacheSessionKey
-
-	l.client.HMSet(ctx, sessionCacheKey, map[string]string{
-		"session_key": session.SessionKey,
-		"openid":      session.OpenID,
-		"union_id":    session.UnionID,
-	})
-	l.client.Expire(ctx, sessionCacheKey, 30*time.Minute)
-	l.client.Set(ctx, cacheKey, cacheSessionKey, 30*time.Minute)
-
+	if err := l.cacheSession(ctx, cacheKey, session); err != nil {
+		// 换码已成功，缓存写入失败时仍交付本次已验证的身份。
+		logger.Warn(ctx, "微信登录会话缓存写入失败", logger.ErrorField(err))
+	}
 	return session.OpenID, session.UnionID, nil
+}
+
+// cacheSession 在同一 Redis 事务中写入会话哈希和有效期，兼容仍在运行的旧实例。
+func (l *Login) cacheSession(ctx context.Context, cacheKey string, session *auth.Session) error {
+	const ttl = 30 * time.Minute
+	id := uuid.NewString()
+	key := "wx:mini_program_session_key:" + id
+	_, err := l.client.TxPipelined(ctx, func(p redis.Pipeliner) error {
+		p.HSet(ctx, key, "session_key", session.SessionKey, "openid", session.OpenID, "union_id", session.UnionID)
+		p.Expire(ctx, key, ttl)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	// 登录码和会话哈希可能在不同的集群槽，哈希提交后再发布具有独立有效期的索引。
+	return l.client.Set(ctx, cacheKey, id, ttl).Err()
 }
 
 // PhoneNumber uses the open ID verified for the same login to redeem a phone-number code.

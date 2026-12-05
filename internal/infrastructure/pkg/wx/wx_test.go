@@ -2,8 +2,12 @@ package wx
 
 import (
 	"context"
+	"os"
 	"testing"
+	"time"
 
+	"github.com/goairix/wx/v2/miniapp/auth"
+	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 
@@ -59,11 +63,6 @@ type cachedSession struct {
 	readKeys []string
 }
 
-func (c *cachedSession) Exists(ctx context.Context, keys ...string) *redis.IntCmd {
-	c.readKeys = append(c.readKeys, keys...)
-	return redis.NewIntResult(1, nil)
-}
-
 func (c *cachedSession) Get(ctx context.Context, key string) *redis.StringCmd {
 	c.readKeys = append(c.readKeys, key)
 	return redis.NewStringResult("session-id", nil)
@@ -87,5 +86,30 @@ func TestLoginReadsSessionWithOriginalRedisAndPrefix(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "wx-user", openID)
 	require.Equal(t, "union-id", unionID)
-	require.Equal(t, []string{"original:user:wx:login:code:issued-code", "original:user:wx:login:code:issued-code", "wx:mini_program_session_key:session-id"}, client.readKeys)
+	require.Equal(t, []string{"original:user:wx:login:code:issued-code", "wx:mini_program_session_key:session-id"}, client.readKeys)
+}
+
+func TestSessionAndIndexBothExpire(t *testing.T) {
+	addr := os.Getenv("APP_TEST_REDIS_ADDR")
+	if addr == "" {
+		t.Skip("requires APP_TEST_REDIS_ADDR")
+	}
+	ctx := t.Context()
+	client := redis.NewClient(&redis.Options{Addr: addr})
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+	key := "test:wx:" + uuid.NewString()
+	login := NewLogin(client, "")
+	session := &auth.Session{OpenID: "open", UnionID: "union", SessionKey: "session"}
+	require.NoError(t, login.cacheSession(ctx, key, session))
+	id, err := client.Get(ctx, key).Result()
+	require.NoError(t, err)
+	hash := "wx:mini_program_session_key:" + id
+	t.Cleanup(func() { require.NoError(t, client.Del(context.Background(), key, hash).Err()) })
+	require.Equal(t, "session", client.HGet(ctx, hash, "session_key").Val())
+	for _, k := range []string{key, hash} {
+		ttl, err := client.TTL(ctx, k).Result()
+		require.NoError(t, err)
+		require.Positive(t, ttl)
+		require.LessOrEqual(t, ttl, 30*time.Minute)
+	}
 }
