@@ -120,8 +120,11 @@ func (svc *uploaderApplicationService) InitMultipartUpload(ctx context.Context, 
 	mu := fileModel.NewMultipartUpload(filename, relPath, uint64(fileSize), mimeType, ext, uploadId)
 
 	if err = svc.uploaderRepository.CreateMultipartUpload(spanCtx, mu); err != nil {
-		_ = svc.storage.AbortMultipartUpload(spanCtx, relPath, uploadId)
-		logger.Error(spanCtx, "创建分片上传记录失败", logger.ErrorField(err))
+		// 入库前断开的请求也需要回滚，此时定时任务还查不到这次上传。
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(spanCtx), 5*time.Second)
+		defer cancel()
+		err = errors.Join(err, svc.storage.AbortMultipartUpload(cleanup, relPath, uploadId))
+		logger.Error(spanCtx, "创建分片上传记录失败", logger.AddField("upload_id", uploadId), logger.AddField("path", relPath), logger.ErrorField(err))
 		return nil, fileErrors.ErrMultipartInitFailed.Wrap(err)
 	}
 
