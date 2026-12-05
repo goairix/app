@@ -16,7 +16,7 @@ func TestListenerReadinessAndAddress(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer ln.Close()
+			t.Cleanup(func() { _ = ln.Close() })
 			host := netip.MustParseAddr(tc.want)
 			addr, err := advertiseAddress(ln.Addr().String(), func(v4 bool) (netip.Addr, error) {
 				if v4 != host.Is4() {
@@ -64,7 +64,6 @@ func TestListenerEarlyFailure(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	defer l.Close()
 	p := Serve(l, func(net.Listener) error { return context.Canceled })
 	<-p.Done
 	if !errors.Is(p.Err(), context.Canceled) {
