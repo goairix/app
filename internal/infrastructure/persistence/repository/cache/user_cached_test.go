@@ -50,11 +50,13 @@ func TestProfileLoadCannotRestoreInvalidatedStatus(t *testing.T) {
 	store := &profileStore{user: model.User{ID: uuid.New(), Status: sharedVO.BinaryStatusTrue}}
 	repo.UserRepository = store
 	ctx := t.Context()
+	var updateErr error
 	store.afterSnapshot = func() {
-		require.NoError(t, repo.ChangeStatus(ctx, store.user.ID, sharedVO.BinaryStatusFalse))
+		updateErr = repo.ChangeStatus(ctx, store.user.ID, sharedVO.BinaryStatusFalse)
 	}
 	before, err := repo.FindById(ctx, store.user.ID)
 	require.NoError(t, err)
+	require.NoError(t, updateErr)
 	require.True(t, before.Status.Bool())
 	after, err := repo.FindById(ctx, store.user.ID)
 	require.NoError(t, err)
