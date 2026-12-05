@@ -18,11 +18,14 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 
+	filev1 "github.com/goairix/app/api/generated/go/proto/file/v1"
 	"github.com/goairix/app/internal/di/provider"
 	"github.com/goairix/app/internal/infrastructure/config"
+	fileEntity "github.com/goairix/app/internal/infrastructure/persistence/entity/file"
 )
 
 // Read the same YAML and publish the same snapshot as production startup.
@@ -254,4 +257,35 @@ func TestMigrationAndConsumerAssembly(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A standalone file RPC uses its wired repository and storage without constructing the HTTP upload graph.
+func TestFileGRPCWithoutHTTPOrMQ(t *testing.T) {
+	cfg := loadAssemblyConfig(t, migrationDatabase(t, false)+`server: {grpc: {enabled: true, host: 127.0.0.1, port: 0}}
+storage: {enabled: true, driver: local, local: {root_path: uploads, multipart_storage: file}}
+message_queue: {enabled: false}
+redis: {enabled: false}
+`)
+	app, err := assemble(t.Context(), cfg, serviceEntries(cfg), nil)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
+	require.Nil(t, app.HTTPServer)
+	require.Nil(t, app.MessageQueue)
+	require.Nil(t, app.RedisMain)
+	require.Nil(t, app.RedisCache)
+	row := fileEntity.File{Name: "report.pdf", Path: "reports/report.pdf", MediaType: 4}
+	row.ID = uuid.New()
+	require.NoError(t, app.TxManager.GetTx(t.Context()).Create(&row).Error)
+
+	require.NoError(t, app.GRPCServer.Start())
+	defer func() { require.NoError(t, app.GRPCServer.Stop(t.Context())) }()
+	conn, err := grpc.NewClient(app.GRPCServer.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()))
+	require.NoError(t, err)
+	defer func() { require.NoError(t, conn.Close()) }()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	res, err := filev1.NewFileServiceClient(conn).FileInfo(ctx, &filev1.FileInfoRequest{Id: row.ID.String()})
+	require.NoError(t, err)
+	require.Equal(t, row.ID.String(), res.GetFile().GetId())
+	require.Equal(t, row.Name, res.GetFile().GetName())
 }

@@ -7,57 +7,147 @@
 package di
 
 import (
+	"context"
+	"github.com/gin-gonic/gin"
 	"github.com/goairix/app/internal/application/file/decorator"
+	"github.com/goairix/app/internal/application/file/event/handler"
 	service3 "github.com/goairix/app/internal/application/file/service"
-	"github.com/goairix/app/internal/application/passport/service"
+	service2 "github.com/goairix/app/internal/application/passport/service"
+	"github.com/goairix/app/internal/di/event"
 	"github.com/goairix/app/internal/di/provider"
-	service2 "github.com/goairix/app/internal/domain/user/service"
+	"github.com/goairix/app/internal/domain/user/service"
 	"github.com/goairix/app/internal/infrastructure/adapter/user"
 	"github.com/goairix/app/internal/infrastructure/config"
-	"github.com/goairix/app/internal/infrastructure/event"
-	"github.com/goairix/app/internal/infrastructure/persistence/cache/contracts"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/cache"
-	file2 "github.com/goairix/app/internal/infrastructure/persistence/repository/file"
+	"github.com/goairix/app/internal/infrastructure/persistence/repository/file"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/permission"
-	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
-	"github.com/goairix/app/internal/infrastructure/pkg/storage"
-	"github.com/goairix/app/internal/interfaces/grpc"
+	user2 "github.com/goairix/app/internal/infrastructure/persistence/repository/user"
+	event2 "github.com/goairix/app/internal/infrastructure/server/event"
+	"github.com/goairix/app/internal/infrastructure/server/grpc"
+	"github.com/goairix/app/internal/infrastructure/server/websocket"
+	grpc2 "github.com/goairix/app/internal/interfaces/grpc"
 	service4 "github.com/goairix/app/internal/interfaces/grpc/service"
-	"github.com/goairix/app/internal/interfaces/http/handler/file"
+	file2 "github.com/goairix/app/internal/interfaces/http/handler/file"
 	"github.com/goairix/app/internal/interfaces/http/handler/passport"
+	"github.com/goairix/app/internal/interfaces/http/router"
+	websocket2 "github.com/goairix/app/internal/interfaces/websocket"
 )
 
 // Injectors from wire.go:
 
-// Each injector constructs one business entry from resources owned by App.
-func wirePassport(tm transactions.TransactionManager, st *storage.Storage, cache2 contracts.Cache, wechat service.WeChatLogin) *passport.Handler {
-	avatarPaths := user.NewAvatarPaths(st)
-	userRepository := cache.NewCachedUserRepository(tm, avatarPaths, cache2)
-	userDomainService := service2.NewUserDomainService(userRepository)
-	adminRepository := permission.NewAdminRepository(tm)
-	passportApplicationService := service.NewPassportApplicationService(userRepository, userDomainService, adminRepository, avatarPaths, wechat)
+// initApp 装配已启用入口共用的基础设施和服务。
+func initApp(ctx context.Context, cfg *config.Config, entries []entrySpec, owner *lifetime) (*App, error) {
+	diRequirements := requiredComponents(cfg, entries)
+	logger, err := provideLogger(ctx, cfg, diRequirements, owner)
+	if err != nil {
+		return nil, err
+	}
+	transactionManager, err := provideDatabase(ctx, cfg, diRequirements, owner)
+	if err != nil {
+		return nil, err
+	}
+	diRedisRoles, err := provideRedis(ctx, cfg, diRequirements, owner)
+	if err != nil {
+		return nil, err
+	}
+	client, err := provideQueue(cfg, diRequirements, owner)
+	if err != nil {
+		return nil, err
+	}
+	storage, err := provideStorage(cfg, diRequirements, diRedisRoles)
+	if err != nil {
+		return nil, err
+	}
+	grpcClients, err := provideGRPCClients(cfg, diRequirements, owner)
+	if err != nil {
+		return nil, err
+	}
+	handlerRegistry := provideHTTPRoutes(cfg)
+	server := provideHTTPServer(cfg, handlerRegistry)
+	healthServer := provideHealthServer(cfg)
+	app, err := NewApp(ctx, entries, cfg, owner, logger, transactionManager, diRedisRoles, client, storage, grpcClients, handlerRegistry, server, healthServer)
+	if err != nil {
+		return nil, err
+	}
+	return app, nil
+}
+
+// Injectors from wire_entries.go:
+
+// Entry injectors run only after serviceEntries selects the corresponding business entry.
+func wirePassport(app *App) func(*gin.Engine) {
+	transactionManager := app.TxManager
+	storage := app.Storage
+	avatarPaths := user.NewAvatarPaths(storage)
+	configConfig := app.Config
+	client := app.RedisCache
+	diLifetime := app.lifetime
+	contractsCache := provideProfileCache(configConfig, client, diLifetime)
+	userRepository := cache.NewCachedUserRepository(transactionManager, avatarPaths, contractsCache)
+	userDomainService := service.NewUserDomainService(userRepository)
+	adminRepository := permission.NewAdminRepository(transactionManager)
+	weChatLogin := provideWeChatLogin(configConfig, client)
+	passportApplicationService := service2.NewPassportApplicationService(userRepository, userDomainService, adminRepository, avatarPaths, weChatLogin)
 	handler := passport.NewPassportHandler(passportApplicationService)
-	return handler
+	v := router.Passport(handler)
+	return v
 }
 
-func wireUpload(cfg *config.Config, tm transactions.TransactionManager, st *storage.Storage, bus event.Bus) *file.UploaderHandler {
-	fileRepository := file2.NewFileRepository(tm, st)
-	uploaderRepository := file2.NewUploaderRepository(tm)
-	fileStorage := provider.ProvideFileStoragePort(st)
-	filePolicy := provider.ProvideFilePolicyPort(cfg)
+func wireUpload(app *App) func(*gin.Engine) {
+	transactionManager := app.TxManager
+	storage := app.Storage
+	fileRepository := file.NewFileRepository(transactionManager, storage)
+	uploaderRepository := file.NewUploaderRepository(transactionManager)
+	fileStorage := provider.ProvideFileStoragePort(storage)
+	configConfig := app.Config
+	filePolicy := provider.ProvideFilePolicyPort(configConfig)
 	uploaderDomainService := decorator.NewUploaderDomainServiceWithTracing(fileRepository, uploaderRepository, fileStorage, filePolicy)
+	client := app.MessageQueue
+	bus := provider.ProvideEventBus(client)
 	eventPublisher := provider.ProvideEventPublisherPort(bus)
-	transactionManager := provider.ProvideTransactionManagerPort(tm)
-	uploaderApplicationService := service3.NewUploaderApplicationService(uploaderDomainService, eventPublisher, transactionManager, fileRepository, uploaderRepository, fileStorage)
-	uploaderHandler := file.NewUploaderHandler(uploaderApplicationService)
-	return uploaderHandler
+	portTransactionManager := provider.ProvideTransactionManagerPort(transactionManager)
+	uploaderApplicationService := service3.NewUploaderApplicationService(uploaderDomainService, eventPublisher, portTransactionManager, fileRepository, uploaderRepository, fileStorage)
+	uploaderHandler := file2.NewUploaderHandler(uploaderApplicationService)
+	v := router.Upload(uploaderHandler)
+	return v
 }
 
-func wireFileGRPC(tm transactions.TransactionManager, st *storage.Storage) *grpc.ServiceRegistry {
-	fileRepository := file2.NewFileRepository(tm, st)
+func wireFileGRPC(app *App) *grpc.Server {
+	configConfig := app.Config
+	transactionManager := app.TxManager
+	storage := app.Storage
+	fileRepository := file.NewFileRepository(transactionManager, storage)
 	fileDomainService := decorator.NewFileDomainServiceWithTracing(fileRepository)
 	fileApplicationService := service3.NewFileApplicationService(fileDomainService)
 	fileService := service4.NewFileService(fileApplicationService)
-	serviceRegistry := grpc.NewServiceRegistry(fileService)
-	return serviceRegistry
+	serviceRegistry := grpc2.NewServiceRegistry(fileService)
+	server := grpc.NewServer(configConfig, serviceRegistry)
+	return server
+}
+
+func wireWebSocket(app *App) *websocket.Server {
+	configConfig := app.Config
+	transactionManager := app.TxManager
+	accountStatusReader := user2.NewAccountStatusReader(transactionManager)
+	adminRepository := permission.NewAdminRepository(transactionManager)
+	tokenVerifier := provider.ProvideWebSocketVerifier(accountStatusReader, adminRepository)
+	webSocket := websocket2.NewWebSocket(tokenVerifier)
+	cacheCache := app.speechTokens
+	server := websocket.NewServer(configConfig, webSocket, cacheCache)
+	return server
+}
+
+func wireEvents(app *App) eventEntry {
+	client := app.MessageQueue
+	logger := app.Logger
+	consumerService := provider.ProvideEventConsumerService(client, logger)
+	configConfig := app.Config
+	fileUploadedHandler := handler.NewFileUploadedHandler()
+	handlerRegistry := event.NewHandlerRegistry(fileUploadedHandler)
+	server := event2.NewEventServer(configConfig, consumerService, handlerRegistry)
+	diEventEntry := eventEntry{
+		consumer: consumerService,
+		server:   server,
+	}
+	return diEventEntry
 }

@@ -46,10 +46,16 @@ type App struct {
 	EventServer           *eventServer.Server
 	EventConsumer         *event.ConsumerService
 	speechTokens          cache.Cache
-	configResult          *config.LoadResult
-	closers               []func(context.Context) error
-	closeOnce             sync.Once
-	closeErr              error
+	*lifetime
+}
+
+// lifetime owns resources from the first acquisition, including during a failed Wire build.
+type lifetime struct {
+	monitor      *telemetry.Monitor // Flush after business resources and the logger have closed.
+	configResult *config.LoadResult
+	closers      []func(context.Context) error
+	closeOnce    sync.Once
+	closeErr     error
 }
 
 // InitApp loads the configuration before validating entries and opening their shared resources.
@@ -62,7 +68,7 @@ func InitApp(ctx context.Context) (*App, error) {
 }
 
 func assemble(ctx context.Context, cfg *config.Config, entries []entrySpec, loaded *config.LoadResult) (result *App, err error) {
-	app := &App{Config: cfg, configResult: loaded}
+	owner := &lifetime{configResult: loaded}
 	// A constructor may panic. Roll back immediately while preserving that panic for the caller.
 	defer func() {
 		if result != nil {
@@ -70,94 +76,56 @@ func assemble(ctx context.Context, cfg *config.Config, entries []entrySpec, load
 		}
 		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		closeErr := errors.Join(app.closeOwned(cleanup), app.ShutdownMonitor(cleanup), app.closeConfig())
+		closeErr := owner.closeOwned(cleanup)
+		if owner.monitor != nil {
+			closeErr = errors.Join(closeErr, owner.monitor.Shutdown(cleanup))
+		}
+		closeErr = errors.Join(closeErr, owner.closeConfig())
 		if closeErr != nil {
 			slog.Error("application startup cleanup", "error", closeErr)
 			err = errors.Join(err, closeErr)
 		}
 	}()
-	req, err := resolveComponents(cfg, entries)
-	if err != nil {
-		panic(err)
-	}
-	if err = app.openResources(ctx, req); err != nil {
-		return nil, err
-	}
-	if cfg.Server.HTTP.Enabled {
-		app.HandlerRegistry = &HTTP.HandlerRegistry{}
+	return initApp(ctx, cfg, entries, owner)
+}
+
+// NewApp mounts the selected entries in order, sharing the resources created by Wire.
+func NewApp(
+	ctx context.Context,
+	entries []entrySpec,
+	cfg *config.Config,
+	owner *lifetime,
+	logger *zap.Logger,
+	tx transactions.TransactionManager,
+	clients redisRoles,
+	queue *mq.Client,
+	st *storage.Storage,
+	outbound *provider.GRPCClients,
+	routes *HTTP.HandlerRegistry,
+	httpServer *http.Server,
+	healthServer *health.Server,
+) (*App, error) {
+	app := &App{
+		Config:          cfg,
+		lifetime:        owner,
+		Monitor:         owner.monitor,
+		Logger:          logger,
+		TxManager:       tx,
+		RedisMain:       clients.main,
+		RedisCache:      clients.cache,
+		MessageQueue:    queue,
+		Storage:         st,
+		GRPCClients:     outbound,
+		HandlerRegistry: routes,
+		HTTPServer:      httpServer,
+		HealthServer:    healthServer,
 	}
 	for _, entry := range entries {
-		if err = entry.mount(ctx, app); err != nil {
+		if err := entry.mount(ctx, app); err != nil {
 			return nil, fmt.Errorf("%s: %w", entry.name, err)
 		}
 	}
-	if app.HandlerRegistry != nil {
-		app.HTTPServer = http.NewServer(cfg, app.HandlerRegistry)
-	}
-	if cfg.Server.Health.Enabled {
-		app.HealthServer = health.NewServer(cfg)
-	}
 	return app, nil
-}
-
-func (app *App) openResources(ctx context.Context, req requirements) error {
-	cfg := app.Config
-	var err error
-	if cfg.Monitor.IsEnabled() {
-		app.Monitor, err = telemetry.InitMonitor(ctx, cfg)
-		if err != nil {
-			return fmt.Errorf("monitor: %w", err)
-		}
-	}
-	var closeLog func() error
-	app.Logger, closeLog, err = provider.ProvideLogger(ctx, cfg)
-	if err != nil {
-		return fmt.Errorf("log: %w", err)
-	}
-	app.own(closeLog)
-	if req.resources[componentSQL] {
-		var closePool func() error
-		app.TxManager, closePool, err = provider.ProvideDB(ctx, cfg)
-		if err != nil {
-			return fmt.Errorf("database: %w", err)
-		}
-		app.own(closePool)
-	}
-	if req.resources[componentCache] {
-		app.RedisCache, err = redis.Open(ctx, cfg.Redis.Cache)
-		if err != nil {
-			return fmt.Errorf("redis.cache: %w", err)
-		}
-		app.own(app.RedisCache.Close)
-	}
-	if req.resources[componentMain] {
-		app.RedisMain, err = redis.Open(ctx, cfg.Redis.Main)
-		if err != nil {
-			return fmt.Errorf("redis.main: %w", err)
-		}
-		app.own(app.RedisMain.Close)
-	}
-	if req.resources[componentMQ] {
-		app.MessageQueue, err = provider.ProvideMessageQueue(cfg)
-		if err != nil {
-			return fmt.Errorf("message_queue: %w", err)
-		}
-		app.closers = append(app.closers, app.MessageQueue.Close)
-	}
-	if req.resources[componentStorage] {
-		app.Storage, err = storage.Open(cfg, app.RedisMain)
-		if err != nil {
-			return fmt.Errorf("storage: %w", err)
-		}
-	}
-	if len(req.targets) > 0 {
-		app.GRPCClients, err = provider.NewGRPCClients(cfg, req.targets)
-		if err != nil {
-			return err
-		}
-		app.own(app.GRPCClients.Close)
-	}
-	return nil
 }
 
 // Servers returns the start order, omitting disabled listeners and consumers.
@@ -183,14 +151,14 @@ func (app *App) Servers() []server.Server {
 
 // StartConfigWatcher publishes new business settings. Resource ownership stays with the startup snapshot.
 func (app *App) StartConfigWatcher(ctx context.Context) error {
-	if app.configResult == nil {
+	if app.lifetime == nil || app.configResult == nil {
 		return nil
 	}
 	return app.configResult.Watch(ctx, config.Publish)
 }
 
-func (app *App) own(closeResource func() error) {
-	app.closers = append(app.closers, func(context.Context) error { return closeResource() })
+func (owner *lifetime) own(closeResource func() error) {
+	owner.closers = append(owner.closers, func(context.Context) error { return closeResource() })
 }
 
 // CloseResources stops configuration updates and releases each acquired resource once, in reverse order.
@@ -198,20 +166,23 @@ func (app *App) CloseResources(ctx context.Context) error {
 	return errors.Join(app.closeConfig(), app.closeOwned(ctx))
 }
 
-func (app *App) closeConfig() error {
-	if app.configResult == nil {
+func (owner *lifetime) closeConfig() error {
+	if owner == nil || owner.configResult == nil {
 		return nil
 	}
-	return app.configResult.Close()
+	return owner.configResult.Close()
 }
 
-func (app *App) closeOwned(ctx context.Context) error {
-	app.closeOnce.Do(func() {
-		for _, closeResource := range slices.Backward(app.closers) {
-			app.closeErr = errors.Join(app.closeErr, closeResource(ctx))
+func (owner *lifetime) closeOwned(ctx context.Context) error {
+	if owner == nil {
+		return nil
+	}
+	owner.closeOnce.Do(func() {
+		for _, closeResource := range slices.Backward(owner.closers) {
+			owner.closeErr = errors.Join(owner.closeErr, closeResource(ctx))
 		}
 	})
-	return app.closeErr
+	return owner.closeErr
 }
 
 // ShutdownMonitor flushes telemetry after business shutdown, within the same deadline.

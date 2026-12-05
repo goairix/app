@@ -289,6 +289,10 @@ docker run -p 8080:8080 app-service
 4. **创建接口层** (`internal/interfaces/`)
 5. **配置依赖注入** (`internal/di/`)
 
+业务构造函数放进 `internal/di/modules/` 对应模块的 Wire provider set。已有入口新增依赖时，更新 provider 或接口绑定，运行 `make wire`。Wire 会沿 handler、应用服务、领域服务和仓储推导构造顺序。
+
+新增可选入口时，在 `internal/di/components.go` 声明启用条件和必需资源，在 `wire_entries.go` 声明该入口的 injector。`wire.go` 的应用级 injector 为已选入口创建共享资源。入口复用同一组连接池，配置关闭的入口会跳过整个业务依赖图。
+
 ### 最佳实践
 
 - 遵循 SOLID 原则

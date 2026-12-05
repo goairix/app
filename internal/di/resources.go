@@ -1,0 +1,125 @@
+package di
+
+import (
+	"context"
+	"fmt"
+
+	"go.uber.org/zap"
+
+	"github.com/goairix/app/internal/di/provider"
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
+	"github.com/goairix/app/internal/infrastructure/pkg/mq"
+	"github.com/goairix/app/internal/infrastructure/pkg/redis"
+	"github.com/goairix/app/internal/infrastructure/pkg/storage"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry"
+	"github.com/goairix/app/internal/infrastructure/server/health"
+	"github.com/goairix/app/internal/infrastructure/server/http"
+	HTTP "github.com/goairix/app/internal/interfaces/http"
+)
+
+// Validate selected modules before starting telemetry or opening the application log.
+func provideLogger(ctx context.Context, cfg *config.Config, _ requirements, owner *lifetime) (*zap.Logger, error) {
+	if cfg.Monitor.IsEnabled() {
+		monitor, err := telemetry.InitMonitor(ctx, cfg)
+		if err != nil {
+			return nil, fmt.Errorf("monitor: %w", err)
+		}
+		owner.monitor = monitor
+	}
+	log, closeLog, err := provider.ProvideLogger(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("log: %w", err)
+	}
+	owner.own(closeLog)
+	return log, nil
+}
+
+func provideDatabase(ctx context.Context, cfg *config.Config, req requirements, owner *lifetime) (transactions.TransactionManager, error) {
+	if !req.resources[componentSQL] {
+		return nil, nil
+	}
+	tx, closePool, err := provider.ProvideDB(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("database: %w", err)
+	}
+	owner.own(closePool)
+	return tx, nil
+}
+
+// redisRoles keeps the main and cache pools distinct even though their Go types match.
+type redisRoles struct{ main, cache redis.Client }
+
+func provideRedis(ctx context.Context, cfg *config.Config, req requirements, owner *lifetime) (clients redisRoles, err error) {
+	if req.resources[componentCache] {
+		clients.cache, err = redis.Open(ctx, cfg.Redis.Cache)
+		if err != nil {
+			return clients, fmt.Errorf("redis.cache: %w", err)
+		}
+		owner.own(clients.cache.Close)
+	}
+	if req.resources[componentMain] {
+		clients.main, err = redis.Open(ctx, cfg.Redis.Main)
+		if err != nil {
+			return clients, fmt.Errorf("redis.main: %w", err)
+		}
+		owner.own(clients.main.Close)
+	}
+	return clients, nil
+}
+
+func provideQueue(cfg *config.Config, req requirements, owner *lifetime) (*mq.Client, error) {
+	if !req.resources[componentMQ] {
+		return nil, nil
+	}
+	queue, err := provider.ProvideMessageQueue(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("message_queue: %w", err)
+	}
+	owner.closers = append(owner.closers, queue.Close)
+	return queue, nil
+}
+
+func provideStorage(cfg *config.Config, req requirements, clients redisRoles) (*storage.Storage, error) {
+	if !req.resources[componentStorage] {
+		return nil, nil
+	}
+	st, err := storage.Open(cfg, clients.main)
+	if err != nil {
+		return nil, fmt.Errorf("storage: %w", err)
+	}
+	return st, nil
+}
+
+func provideGRPCClients(cfg *config.Config, req requirements, owner *lifetime) (*provider.GRPCClients, error) {
+	if len(req.targets) == 0 {
+		return nil, nil
+	}
+	clients, err := provider.NewGRPCClients(cfg, req.targets)
+	if err != nil {
+		return nil, err
+	}
+	owner.own(clients.Close)
+	return clients, nil
+}
+
+func provideHTTPRoutes(cfg *config.Config) *HTTP.HandlerRegistry {
+	if !cfg.Server.HTTP.Enabled {
+		return nil
+	}
+	return &HTTP.HandlerRegistry{}
+}
+
+func provideHTTPServer(cfg *config.Config, routes *HTTP.HandlerRegistry) *http.Server {
+	if routes == nil {
+		return nil
+	}
+	return http.NewServer(cfg, routes)
+}
+
+func provideHealthServer(cfg *config.Config) *health.Server {
+	if !cfg.Server.Health.Enabled {
+		return nil
+	}
+	return health.NewServer(cfg)
+}
