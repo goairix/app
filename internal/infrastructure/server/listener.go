@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/goairix/app/internal/infrastructure/pkg/helper"
@@ -42,39 +44,47 @@ func Serve(l net.Listener, serve func(net.Listener) error) *Serving {
 	return p
 }
 
-// ListenTCP preserves the requested wildcard family for publication.
-func ListenTCP(address string) (net.Listener, error) {
-	network := "tcp"
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return nil, err
+// ListenTCP uses the platform's native dual-stack behavior for wildcard addresses.
+func ListenTCP(address string) (net.Listener, error) { return net.Listen("tcp", address) }
+
+// ListenAddress formats an IPv4, IPv6 or hostname bind setting.
+func ListenAddress(host string, port int) string {
+	if value, ok := strings.CutPrefix(host, "["); ok {
+		if value, ok = strings.CutSuffix(value, "]"); ok {
+			if ip, err := netip.ParseAddr(value); err == nil && ip.Is6() {
+				host = value
+			}
+		}
 	}
-	switch host {
-	case "0.0.0.0":
-		network = "tcp4"
-	case "::":
-		network = "tcp6"
-	}
-	return net.Listen(network, address)
+	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 // AdvertiseAddress returns the actual bound port and a concrete reachable host.
-func AdvertiseAddress(bound string) (string, error) {
-	addr, err := advertiseAddress(bound, outboundAddress)
+func AdvertiseAddress(bound, configuredHost string) (string, error) {
+	addr, err := advertiseAddress(bound, configuredHost, outboundAddress)
 	if err != nil {
 		return "", err
 	}
 	return addr.String(), nil
 }
 
-func advertiseAddress(bound string, selectHost func(bool) (netip.Addr, error)) (netip.AddrPort, error) {
+func advertiseAddress(bound, configuredHost string, selectHost func(bool) (netip.Addr, error)) (netip.AddrPort, error) {
 	address, err := netip.ParseAddrPort(bound)
 	if err != nil {
 		return netip.AddrPort{}, err
 	}
 	ip := address.Addr().Unmap()
 	if ip.IsUnspecified() {
-		ip, err = selectHost(ip.Is4())
+		// A listener bound to 0.0.0.0 may report [::] on a dual-stack OS.
+		// Use the configured wildcard to choose the address advertised to clients.
+		preferIPv4 := ip.Is4() || configuredHost == ""
+		if requested, parseErr := netip.ParseAddr(strings.Trim(configuredHost, "[]")); parseErr == nil && requested.IsUnspecified() {
+			preferIPv4 = requested.Unmap().Is4()
+		}
+		ip, err = selectHost(preferIPv4)
+		if err != nil && configuredHost == "" && preferIPv4 && address.Addr().Is6() {
+			ip, err = selectHost(false)
+		}
 		if err != nil {
 			return netip.AddrPort{}, err
 		}
