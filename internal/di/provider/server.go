@@ -1,8 +1,6 @@
 package provider
 
 import (
-	"context"
-
 	"go.uber.org/zap"
 
 	diEvent "github.com/goairix/app/internal/di/event"
@@ -25,8 +23,8 @@ func ProvideHTTPServer(cfg *config.Config, handlerRegistry *HTTP.HandlerRegistry
 }
 
 // ProvideGRPCServer 提供gRPC服务器
-func ProvideGRPCServer(ctx context.Context, cfg *config.Config, serviceRegistry *GRPC.ServiceRegistry) *grpc.Server {
-	return grpc.NewServer(ctx, cfg, serviceRegistry)
+func ProvideGRPCServer(cfg *config.Config, serviceRegistry *GRPC.ServiceRegistry) *grpc.Server {
+	return grpc.NewServer(cfg, serviceRegistry)
 }
 
 // ProvideWebSocketServer 提供WebSocket服务器

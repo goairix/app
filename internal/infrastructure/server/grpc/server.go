@@ -4,115 +4,77 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/goairix/rpc"
 	rpcConfig "github.com/goairix/rpc/config"
 	rpcLogger "github.com/goairix/rpc/logger"
+	"github.com/goairix/rpc/metadata"
 	"github.com/goairix/rpc/metrics"
-	"github.com/goairix/rpc/naming/etcd"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
 
 	"github.com/goairix/app/internal/infrastructure/config"
-	"github.com/goairix/app/internal/infrastructure/pkg/helper"
 	telemetryMetrics "github.com/goairix/app/internal/infrastructure/pkg/telemetry/metrics"
-	GRPC "github.com/goairix/app/internal/interfaces/grpc"
+	"github.com/goairix/app/internal/infrastructure/server"
+	services "github.com/goairix/app/internal/interfaces/grpc"
 )
 
-// Server gRPC服务
+// Server owns local gRPC transport and the metadata of the handlers bound to it.
 type Server struct {
-	ctx       context.Context
 	config    *config.Config
-	registry  *GRPC.ServiceRegistry
-	rpcServer rpc.Server
-	serveErr  chan error
+	handlers  *services.ServiceRegistry
+	transport rpc.LocalServer
+	services  []metadata.ServiceRegisterMetadata
+	bound     string
+	serving   *server.Serving
 }
 
-// NewServer 创建gRPC服务
-func NewServer(ctx context.Context, config *config.Config, serviceRegistry *GRPC.ServiceRegistry) *Server {
-	return &Server{
-		ctx:      ctx,
-		config:   config,
-		registry: serviceRegistry,
+// NewServer constructs a local transport. Start binds its handlers and listener.
+func NewServer(cfg *config.Config, handlers *services.ServiceRegistry) *Server {
+	return &Server{config: cfg, handlers: handlers}
+}
+
+func (s *Server) IsEnabled() bool { return s.config.Server.GRPC.Enabled }
+func (s *Server) Name() string    { return "gRPC" }
+
+// Services returns the logical discovery metadata of the handlers on this listener.
+func (s *Server) Services() []metadata.ServiceRegisterMetadata { return s.services }
+
+// Serving reports readiness and the final Serve result.
+func (s *Server) Serving() *server.Serving { return s.serving }
+
+func (s *Server) Addr() string {
+	if s.bound != "" {
+		return s.bound
 	}
+	return server.ListenAddress(s.config.Server.GRPC.Host, s.config.Server.GRPC.Port)
 }
 
-// Server 获取gRPC服务器
-func (s *Server) Server() rpc.Server {
-	return s.rpcServer
-}
-
-func (s *Server) IsEnabled() bool {
-	return s.config.Server.GRPC.Enabled
-}
-
-func (s *Server) Name() string {
-	return "gRPC"
-}
-
-// Start 启动gRPC服务
 func (s *Server) Start() error {
-	opts := []etcd.RegistryOption{
-		etcd.WithRegistryLease(10),
-		etcd.WithRegistryEtcdDialTimeout(5 * time.Second),
-	}
-	if s.config.Etcd.GRPC.Username != "" {
-		opts = append(opts, etcd.WithRegistryEtcdAuth(s.config.Etcd.GRPC.Username, s.config.Etcd.GRPC.Password))
-	}
-
-	conf := &rpcConfig.ServerConfig{
-		ServiceAddr: fmt.Sprintf("%s:%d", helper.GetLocalIp(), s.config.Server.GRPC.Port),
-		EtcdConfig: rpcConfig.EtcdConfig{
-			Endpoints:   strings.Split(s.config.Etcd.GRPC.Addr, ","),
-			DialTimeout: 5,
-			Namespace:   strings.Trim(s.config.Etcd.GRPC.KeyPrefix, "/"),
-		},
-	}
 	rpcLogger.Init(s.config.App.Environment == config.Prod)
-
-	// 设置 meter 到 RPC 框架
-	err := metrics.SetMeter(telemetryMetrics.Meter(), s.config.App.Name)
-	if err != nil {
+	if err := metrics.SetMeter(telemetryMetrics.Meter(), s.config.App.Name); err != nil {
 		return fmt.Errorf("set gRPC meter: %w", err)
 	}
-
-	registry, err := etcd.NewEtcdRegistry(conf, opts...)
+	l, err := server.ListenTCP(s.Addr())
 	if err != nil {
-		return fmt.Errorf("connect gRPC registry: %w", err)
+		return err
 	}
-
-	s.rpcServer = rpc.NewServer(
-		conf,
-		registry,
-		rpc.WithServerGrpcServerOption(
-			grpc.StatsHandler(otelgrpc.NewServerHandler(otelgrpc.WithTracerProvider(otel.GetTracerProvider()))),
-		),
+	s.bound = l.Addr().String()
+	handler := otelgrpc.NewServerHandler(otelgrpc.WithTracerProvider(otel.GetTracerProvider()))
+	s.transport = rpc.NewLocalServer(
+		&rpcConfig.ServerConfig{ServiceAddr: s.bound},
+		rpc.WithServerGrpcServerOption(grpc.StatsHandler(handler)),
 	)
-
-	// 注册服务
-	err = s.registry.RegisterGRPCService(s.rpcServer)
+	s.services, err = s.handlers.Bind(s.transport)
 	if err != nil {
-		cleanup, cancel := context.WithTimeout(context.WithoutCancel(s.ctx), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		return errors.Join(fmt.Errorf("register gRPC service: %w", err), s.rpcServer.Shutdown(cleanup))
+		return errors.Join(err, l.Close(), s.transport.Shutdown(ctx))
 	}
-
-	s.serveErr = make(chan error, 1)
-	go func() { s.serveErr <- s.rpcServer.Serve() }()
+	s.serving = server.Serve(l, s.transport.ServeListener)
 	return nil
 }
 
-func (s *Server) ServeError() <-chan error { return s.serveErr }
-
-// Addr 获取服务地址
-func (s *Server) Addr() string {
-	return fmt.Sprintf("%s:%d", s.config.Server.GRPC.Host, s.config.Server.GRPC.Port)
-}
-
-// Stop 停止gRPC服务
-func (s *Server) Stop(ctx context.Context) error {
-	return s.rpcServer.Shutdown(ctx)
-}
+func (s *Server) Stop(ctx context.Context) error { return s.transport.Shutdown(ctx) }

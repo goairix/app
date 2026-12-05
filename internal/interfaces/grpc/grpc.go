@@ -2,9 +2,9 @@ package grpc
 
 import (
 	"github.com/goairix/rpc"
+	"github.com/goairix/rpc/metadata"
 
 	v1 "github.com/goairix/app/api/generated/go/proto/file/v1"
-	"github.com/goairix/app/internal/infrastructure/pkg/errors"
 	"github.com/goairix/app/internal/interfaces/grpc/service"
 )
 
@@ -19,8 +19,10 @@ func NewServiceRegistry(fileService *service.FileService) *ServiceRegistry {
 	}
 }
 
-func (registry *ServiceRegistry) RegisterGRPCService(srv rpc.Server) error {
-	return errors.NewPipeline().Then(func() error {
-		return srv.RegisterService(registry.fileService, v1.RegisterFileServiceServer)
-	}).Execute()
+// Bind attaches handlers locally and returns their independent discovery names and metadata.
+func (registry *ServiceRegistry) Bind(srv rpc.LocalServer) ([]metadata.ServiceRegisterMetadata, error) {
+	if err := srv.Bind(registry.fileService, v1.RegisterFileServiceServer); err != nil {
+		return nil, err
+	}
+	return []metadata.ServiceRegisterMetadata{registry.fileService.RegisterMetadata()}, nil
 }

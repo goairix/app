@@ -34,7 +34,7 @@
 
 - 应用配置结构和环境变量绑定在 `internal/infrastructure/config/`。新增配置项时，同步更新 `configs/config.yaml`。支持环境变量覆盖的项也更新 `.env.example`。本机凭据放在未纳入版本控制的 `.env`。
 - 一次业务操作只读取一次 `config.Current()`，复用同一份配置快照。通过 `config.Publish()` 发布后，快照及其内部字段均按只读处理。
-- 配置加载使用 `github.com/goairix/config`，etcd 客户端通过独立的 `github.com/goairix/config/source/etcd` 接入。可观测性和网关接入分别使用 `github.com/goairix/observability` 和 `github.com/goairix/gateway/sdk`。同级源码用于联调，发布依赖版本以 `go.mod` 为准。
+- 配置加载使用 `github.com/goairix/config`，etcd 客户端通过独立的 `github.com/goairix/config/source/etcd` 接入。可观测性使用 `github.com/goairix/observability`。服务发布和发现使用 `github.com/goairix/registry` 的 `backend/etcd` 子模块，出站 gRPC 客户端按需装配 `registry/grpc` resolver。HTTP 网关路由与服务间 gRPC 直连各自选址。同级源码用于联调，发布依赖版本以 `go.mod` 为准。
 
 ## 验证
 

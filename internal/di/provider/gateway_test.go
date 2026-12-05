@@ -17,8 +17,8 @@ func TestGatewayRegistrationSkipped(t *testing.T) {
 		{Server: config.Server{HTTP: config.HTTPConfig{Enabled: true}}},
 		{Gateway: config.Gateway{Enabled: true}},
 	} {
-		reg, err := RegisterGateway(t.Context(), cfg, "")
-		if reg != nil || err != nil {
+		reg, err := NewPublications(t.Context(), cfg)
+		if err != nil || reg.http != nil {
 			t.Fatalf("disabled registration = (%v, %v)", reg, err)
 		}
 	}
@@ -29,17 +29,22 @@ func TestGatewayRegistrationFailure(t *testing.T) {
 		App: config.AppConfig{Name: "orders"}, Server: config.Server{HTTP: config.HTTPConfig{Enabled: true}},
 		Gateway: config.Gateway{Enabled: true, Type: "etcd"},
 	}
-	if reg, err := RegisterGateway(t.Context(), cfg, "127.0.0.1:8080"); reg != nil || err == nil {
+	if reg, err := NewPublications(t.Context(), cfg); reg != nil || err == nil {
 		t.Fatal("accepted empty endpoints")
 	}
 	cfg.Gateway.Etcd.Endpoints = []string{"127.0.0.1:1"}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if reg, err := RegisterGateway(ctx, cfg, "127.0.0.1:8080"); reg != nil || err == nil {
+	pub, err := NewPublications(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = pub.Withdraw(t.Context()) }()
+	if err := pub.PublishHTTP(ctx, "127.0.0.1:8080"); err == nil {
 		t.Fatal("canceled registration must fail")
 	}
 	cfg.Gateway.Type = "unknown"
-	if reg, err := RegisterGateway(t.Context(), cfg, "127.0.0.1:8080"); reg != nil || err == nil {
+	if reg, err := NewPublications(t.Context(), cfg); reg != nil || err == nil {
 		t.Fatal("accepted unknown registry type")
 	}
 }
@@ -66,15 +71,18 @@ func TestGatewayEtcdLifecycle(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 			defer cancel()
-			reg, err := RegisterGateway(ctx, cfg, "127.0.0.1:18765")
+			reg, err := NewPublications(ctx, cfg)
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer func() {
-				if err := reg.Close(); err != nil {
+				if err := reg.Withdraw(ctx); err != nil {
 					t.Error(err)
 				}
 			}()
+			if err := reg.PublishHTTP(ctx, "127.0.0.1:18765"); err != nil {
+				t.Fatal(err)
+			}
 			observer, err := etcd.NewRegistry([]string{endpoint}, etcd.WithPrefix(prefix))
 			if err != nil {
 				t.Fatal(err)
@@ -96,7 +104,7 @@ func TestGatewayEtcdLifecycle(t *testing.T) {
 			if got.Host != "127.0.0.1" || got.Port != 18765 || got.ID == "" || got.Version != tc.wantVersion || got.Metadata["protocol"] != "http" || got.Metadata["env"] != "testing" {
 				t.Fatalf("unexpected instance: %+v", got)
 			}
-			if err := reg.Close(); err != nil {
+			if err := reg.Withdraw(ctx); err != nil {
 				t.Fatal(err)
 			}
 			for len(set.All()) != 0 {

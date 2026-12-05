@@ -3,74 +3,28 @@ package provider
 import (
 	"cmp"
 	"context"
-	"errors"
-	"fmt"
-	"io"
-	"net/netip"
-	"strings"
 
-	"github.com/goairix/gateway/sdk"
-	"github.com/goairix/gateway/sdk/etcd"
+	"github.com/goairix/registry"
 
-	"github.com/goairix/app/internal/infrastructure/config"
-	"github.com/goairix/app/internal/infrastructure/pkg/helper"
-	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/server"
 )
 
-// RegisterGateway publishes the running HTTP listener. Closing the returned registry withdraws it.
-func RegisterGateway(ctx context.Context, cfg *config.Config, listenAddr string) (io.Closer, error) {
-	if !cfg.Gateway.Enabled || !cfg.Server.HTTP.Enabled {
-		return nil, nil
+// PublishHTTP publishes the HTTP listener under the name used by gateway routes.
+func (p *Publications) PublishHTTP(ctx context.Context, bound string) error {
+	if p.http == nil {
+		return nil
 	}
-	if cfg.Gateway.Type != "etcd" {
-		return nil, fmt.Errorf("unsupported gateway type %q", cfg.Gateway.Type)
-	}
-	settings := cfg.Gateway.Etcd
-	var endpoints []string
-	for _, entry := range settings.Endpoints {
-		for endpoint := range strings.SplitSeq(entry, ",") {
-			endpoint = strings.TrimSpace(endpoint)
-			if endpoint != "" {
-				endpoints = append(endpoints, endpoint)
-			}
-		}
-	}
-	if len(endpoints) == 0 {
-		return nil, errors.New("gateway.etcd.endpoints is empty")
-	}
-	if strings.TrimSpace(cfg.App.Name) == "" || strings.Contains(cfg.App.Name, "/") {
-		return nil, errors.New("gateway registration requires a non-empty app.name without '/'")
-	}
-	addr, err := netip.ParseAddrPort(listenAddr)
+	addr, err := server.AdvertiseAddress(bound, p.cfg.Server.HTTP.Host)
 	if err != nil {
-		return nil, fmt.Errorf("gateway HTTP listener address: %w", err)
+		return err
 	}
-	host := addr.Addr().Unmap().String()
-	if addr.Addr().IsUnspecified() {
-		host, err = helper.OutboundIP()
-		if err != nil {
-			return nil, fmt.Errorf("gateway HTTP advertise address: %w", err)
-		}
-	}
-
-	registry, err := etcd.NewRegistry(endpoints,
-		etcd.WithPrefix(cmp.Or(settings.Prefix, "/services/")),
-		etcd.WithAuth(settings.Username, settings.Password),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("create gateway registry: %w", err)
-	}
-	instance, err := registry.Register(ctx, sdk.ServiceInstance{
-		Name:     cfg.App.Name,
-		Host:     host,
-		Port:     int(addr.Port()),
+	cfg := p.cfg
+	return p.register(ctx, p.http, registry.Instance{
+		Scope:    registry.Scope{Protocol: registry.HTTP, Namespace: cfg.Gateway.Etcd.Prefix, Name: cfg.App.Name},
+		Address:  addr,
+		Status:   "up",
+		Weight:   1,
 		Version:  cmp.Or(cfg.App.Version, cfg.Monitor.ServiceVersion),
 		Metadata: map[string]string{"protocol": "http", "env": cfg.App.Environment},
 	})
-	if err != nil {
-		return nil, errors.Join(fmt.Errorf("register HTTP service %q: %w", cfg.App.Name, err), registry.Close())
-	}
-	logger.Info(ctx, "HTTP 服务已注册到网关",
-		logger.AddField("service", instance.Name), logger.AddField("host", instance.Host), logger.AddField("port", instance.Port))
-	return registry, nil
 }

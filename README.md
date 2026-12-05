@@ -188,6 +188,12 @@ MONITOR_TRACER_OTLP_ENDPOINT=http://127.0.0.1:4318
 
 服务启动后以 `app.name` 注册 HTTP 实际监听端口。监听通配地址时使用本机出口 IP，多网卡部署可将 `server.http.host` 绑定到网关可达的地址。实例版本优先取 `app.version`（`APP_VERSION`），留空时取 `monitor.service_version`。注册失败会中止启动并清理已启动的服务，正常退出时先从网关下线。修改注册配置后重启生效。
 
+### gRPC 服务发布与直连
+
+`server.grpc.enabled` 控制本机监听。默认随监听器发布服务，设置 `etcd.grpc.enabled: false` 或 `GRPC_ETCD_ENABLED=false` 可以保留监听并关闭发布。客户端按服务声明的发现名（例如 `file.FileService`）查找端点，再用生成的 protobuf 客户端直连。动态发现按需装配，固定地址调用可以独立使用。
+
+同一 etcd 集群上，HTTP 与 gRPC 使用分开的 key 前缀，两者应避免相同或互为父子目录。gRPC 默认前缀为 `/grpc/`，本项目示例配置显式使用 `/app/`。更改前缀时应同步核对调用方的发现配置。
+
 ### YAML 配置文件
 
 详细配置请参考 `configs/config.yaml` 文件。

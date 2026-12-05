@@ -78,7 +78,7 @@ func initApp(ctx context.Context, cfg *config.Config, monitor *telemetry.Monitor
 	fileService := service4.NewFileService(fileApplicationService)
 	serviceRegistry := grpc.NewServiceRegistry(fileService)
 	server := provider.ProvideHTTPServer(cfg, handlerRegistry)
-	grpcServer := provider.ProvideGRPCServer(ctx, cfg, serviceRegistry)
+	grpcServer := provider.ProvideGRPCServer(cfg, serviceRegistry)
 	websocketServer := provider.ProvideWebSocketServer(cfg, webSocket)
 	healthServer := provider.ProvideHealthServer(cfg)
 	consumerService := provider.ProvideEventConsumerService(mqClient, logger)

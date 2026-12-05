@@ -3,16 +3,14 @@ package http
 import (
 	"context"
 	"errors"
-	"log/slog"
-	"net"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"go.opentelemetry.io/otel"
 
 	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/server"
 	httpInterfaces "github.com/goairix/app/internal/interfaces/http"
 	"github.com/goairix/app/internal/interfaces/http/middleware"
 	"github.com/goairix/app/internal/interfaces/http/router"
@@ -25,6 +23,7 @@ type Server struct {
 	engine          *gin.Engine
 	handlerRegistry *httpInterfaces.HandlerRegistry
 	httpServer      *http.Server
+	serving         *server.Serving
 }
 
 // NewServer 创建HTTP服务
@@ -49,7 +48,7 @@ func (s *Server) Addr() string {
 	if s.httpServer != nil {
 		return s.httpServer.Addr
 	}
-	return net.JoinHostPort(s.config.Server.HTTP.Host, strconv.Itoa(s.config.Server.HTTP.Port))
+	return server.ListenAddress(s.config.Server.HTTP.Host, s.config.Server.HTTP.Port)
 }
 
 func (s *Server) Name() string {
@@ -58,11 +57,6 @@ func (s *Server) Name() string {
 
 // Start 启动HTTP服务
 func (s *Server) Start() error {
-	listener, err := net.Listen("tcp", s.Addr())
-	if err != nil {
-		return err
-	}
-
 	// 设置gin模式
 	if !s.config.App.Debug {
 		gin.SetMode(gin.ReleaseMode)
@@ -86,6 +80,11 @@ func (s *Server) Start() error {
 	// 注册路由
 	router.RegisterRouter(engine, s.handlerRegistry)
 
+	listener, err := server.ListenTCP(s.Addr())
+	if err != nil {
+		return err
+	}
+
 	// 创建http服务器
 	s.engine = engine
 	s.httpServer = &http.Server{
@@ -94,15 +93,17 @@ func (s *Server) Start() error {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	go func() {
-		if err := s.httpServer.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			slog.Error("serve http", "error", err)
-		}
-	}()
+	s.serving = server.Serve(listener, s.httpServer.Serve)
 	return nil
 }
 
+// Serving reports readiness and the final Serve result to the application lifecycle.
+func (s *Server) Serving() *server.Serving { return s.serving }
+
 // Stop 停止HTTP服务
 func (s *Server) Stop(ctx context.Context) error {
-	return s.httpServer.Shutdown(ctx)
+	if err := s.httpServer.Shutdown(ctx); err != nil {
+		return errors.Join(err, s.httpServer.Close())
+	}
+	return nil
 }

@@ -17,48 +17,75 @@ import (
 )
 
 func run(ctx context.Context) (err error) {
-	app, err := di.InitApp(ctx)
+	runCtx, stop := context.WithCancelCause(ctx)
+	// Start the cleanup clock on the first signal or listener failure, even while
+	// a Register call is still returning its handle.
+	stopping := make(chan time.Time, 1)
+	context.AfterFunc(runCtx, func() { stopping <- time.Now() })
+	defer stop(nil)
+	app, err := di.InitApp(runCtx)
 	if err != nil {
 		return fmt.Errorf("应用初始化失败: %w", err)
 	}
-
 	var started []server.Server
-	defer func() { err = errors.Join(err, shutdown(ctx, app, started)) }()
-
-	if err := app.StartConfigWatcher(ctx); err != nil {
+	var pubs *provider.Publications
+	defer func() {
+		stop(err)
+		total, cancel := context.WithDeadline(context.WithoutCancel(ctx), (<-stopping).Add(45*time.Second))
+		defer cancel()
+		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+			err = nil
+		}
+		err = errors.Join(err, shutdown(total, started, pubs.Withdraw, app.CloseResources, app.Monitor.Shutdown))
+	}()
+	pubs, err = provider.NewPublications(runCtx, app.Config)
+	if err != nil {
+		return err
+	}
+	if err := app.StartConfigWatcher(runCtx); err != nil {
 		return fmt.Errorf("配置热更新启动失败: %w", err)
 	}
 	for _, svc := range []server.Server{app.EventServer, app.GRPCServer, app.HTTPServer, app.WSServer, app.HealthServer} {
 		if !svc.IsEnabled() {
 			continue
 		}
+		if err := context.Cause(runCtx); err != nil {
+			return err
+		}
 		if err := svc.Start(); err != nil {
 			return fmt.Errorf("%s 服务启动失败: %w", svc.Name(), err)
 		}
 		started = append(started, svc)
-		logger.Info(ctx, svc.Name()+" 服务已启动", logger.AddField("addr", svc.Addr()))
+		switch svc {
+		case app.HTTPServer:
+			err = publishWhenReady(runCtx, stop, svc.Name(), app.HTTPServer.Serving(), func(ctx context.Context) error { return pubs.PublishHTTP(ctx, svc.Addr()) })
+		case app.GRPCServer:
+			err = publishWhenReady(runCtx, stop, svc.Name(), app.GRPCServer.Serving(), func(ctx context.Context) error {
+				return pubs.PublishGRPC(ctx, svc.Addr(), app.GRPCServer.Services(), nil)
+			})
+		}
+		if err != nil {
+			return err
+		}
+		logger.Info(runCtx, svc.Name()+" 服务已启动", logger.AddField("addr", svc.Addr()))
 	}
-	registry, err := provider.RegisterGateway(ctx, app.Config, app.HTTPServer.Addr())
-	if err != nil {
-		return fmt.Errorf("网关注册失败: %w", err)
-	}
-	if registry != nil {
-		// Withdraw the instance before the deferred server shutdown starts.
-		defer func() { err = errors.Join(err, registry.Close()) }()
-	}
-	select {
-	case err := <-app.GRPCServer.ServeError():
-		return err
-	case <-ctx.Done():
+	<-runCtx.Done()
+	if ctx.Err() != nil {
 		logger.Info(ctx, "正在关闭服务...")
 		return nil
 	}
+	return context.Cause(runCtx)
 }
 
-func shutdown(ctx context.Context, app *di.App, started []server.Server) error {
-	total, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
-	defer cancel()
-	work, cancelWork := context.WithTimeout(total, 40*time.Second)
+// shutdown withdraws endpoints before draining requests, and gives telemetry the
+// remainder of the same deadline. Short budgets still leave time for each phase.
+func shutdown(total context.Context, started []server.Server, withdraw, closeResources, flush func(context.Context) error) error {
+	deadline, _ := total.Deadline()
+	withdrawCtx, cancel := context.WithTimeout(total, min(5*time.Second, time.Until(deadline)/4))
+	withdrawErr := withdraw(withdrawCtx)
+	cancel()
+	reserve := min(5*time.Second, time.Until(deadline)/8)
+	work, cancelWork := context.WithDeadline(total, deadline.Add(-reserve))
 	defer cancelWork()
 	done := make(chan error, 1)
 	go func() {
@@ -68,7 +95,7 @@ func shutdown(ctx context.Context, app *di.App, started []server.Server) error {
 				closeErr = errors.Join(closeErr, fmt.Errorf("停止 %s: %w", svc.Name(), e))
 			}
 		}
-		done <- errors.Join(closeErr, app.CloseResources(work))
+		done <- errors.Join(closeErr, closeResources(work))
 	}()
 	var err error
 	select {
@@ -77,7 +104,7 @@ func shutdown(ctx context.Context, app *di.App, started []server.Server) error {
 	case <-work.Done():
 		err = work.Err()
 	}
-	return errors.Join(err, app.Monitor.Shutdown(total))
+	return errors.Join(withdrawErr, err, flush(total))
 }
 
 func Execute() {
