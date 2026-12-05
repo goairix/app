@@ -5,8 +5,7 @@ import (
 	"log"
 
 	"github.com/goairix/app/internal/infrastructure/config"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/trace"
+	"github.com/goairix/observability/otelzap"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 )
@@ -61,8 +60,7 @@ func (l *logger) log(ctx context.Context, level zapcore.Level, message string, f
 	if check == nil {
 		return
 	}
-	contextFields := TraceFields(ctx)
-	zapFields := make([]zap.Field, 0, len(fields)+len(contextFields))
+	zapFields := make([]zap.Field, 0, len(fields)+3)
 	for _, field := range fields {
 		if field.Key == "error_field" {
 			zapFields = append(zapFields, zap.Error(field.Value.(error)))
@@ -71,31 +69,13 @@ func (l *logger) log(ctx context.Context, level zapcore.Level, message string, f
 		}
 	}
 
-	zapFields = append(zapFields, contextFields...)
+	zapFields = otelzap.AppendTraceFields(ctx, zapFields, l.exportLogs)
 	check.Write(zapFields...)
 }
 
 // TraceFields associates a Zap entry with the active span on both outputs.
 func TraceFields(ctx context.Context) []zap.Field {
-	span := trace.SpanFromContext(ctx)
-	var fields []zap.Field
-	if _logger != nil && _logger.exportLogs {
-		// otelzap reads the context from Interface. SkipType keeps it out of the local JSON.
-		fields = append(fields, zap.Field{Type: zapcore.SkipType, Interface: ctx})
-	}
-	if span.SpanContext().HasTraceID() {
-		fields = append(fields, zap.String("trace_id", span.SpanContext().TraceID().String()))
-	}
-	if span.SpanContext().HasSpanID() {
-		fields = append(fields, zap.String("span_id", span.SpanContext().SpanID().String()))
-	}
-	if spanIns, ok := span.(sdktrace.ReadWriteSpan); ok {
-		fields = append(fields, zap.String("span_name", spanIns.Name()))
-		if spanIns.Parent().HasSpanID() {
-			fields = append(fields, zap.String("parent_span_id", spanIns.Parent().SpanID().String()))
-		}
-	}
-	return fields
+	return otelzap.AppendTraceFields(ctx, nil, _logger != nil && _logger.exportLogs)
 }
 
 // fieldsToArgs 将 Field 切片转为适合标准库日志输出的参数
