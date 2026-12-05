@@ -11,7 +11,6 @@ import (
 
 	"github.com/goairix/app/internal/di/provider"
 	"github.com/goairix/app/internal/infrastructure/config"
-	"github.com/goairix/app/internal/infrastructure/event"
 	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
 	"github.com/goairix/app/internal/infrastructure/pkg/cache"
 	"github.com/goairix/app/internal/infrastructure/pkg/mq"
@@ -44,7 +43,6 @@ type App struct {
 	WSServer              *websocket.Server
 	HealthServer          *health.Server
 	EventServer           *eventServer.Server
-	EventConsumer         *event.ConsumerService
 	speechTokens          cache.Cache
 	*lifetime
 }

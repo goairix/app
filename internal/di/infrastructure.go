@@ -46,7 +46,6 @@ var ServerSet = wire.NewSet(
 	provider.ProvideEventConsumerService,
 	diEvent.NewHandlerRegistry,
 	eventServer.NewEventServer,
-	wire.Struct(new(eventEntry), "*"),
 )
 
 // EntrySet 为已启用的入口复用 App 持有的连接和各模块的 provider。

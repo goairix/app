@@ -6,14 +6,12 @@ import (
 	"github.com/gin-gonic/gin"
 	passport "github.com/goairix/app/internal/application/passport/service"
 	"github.com/goairix/app/internal/infrastructure/config"
-	"github.com/goairix/app/internal/infrastructure/event"
 	"github.com/goairix/app/internal/infrastructure/migration"
 	"github.com/goairix/app/internal/infrastructure/persistence/cache/contracts"
 	"github.com/goairix/app/internal/infrastructure/persistence/cache/driver"
 	"github.com/goairix/app/internal/infrastructure/pkg/cache"
 	"github.com/goairix/app/internal/infrastructure/pkg/redis"
 	"github.com/goairix/app/internal/infrastructure/pkg/wx"
-	eventServer "github.com/goairix/app/internal/infrastructure/server/event"
 )
 
 // runMigration completes schema and seed work before any listener or consumer can start.
@@ -73,14 +71,7 @@ func mountWebSocket(_ context.Context, a *App) error {
 	return nil
 }
 
-// eventEntry exposes the same consumer used by the event server.
-type eventEntry struct {
-	consumer *event.ConsumerService
-	server   *eventServer.Server
-}
-
 func mountConsumer(_ context.Context, a *App) error {
-	entry := wireEvents(a)
-	a.EventConsumer, a.EventServer = entry.consumer, entry.server
+	a.EventServer = wireEvents(a)
 	return nil
 }

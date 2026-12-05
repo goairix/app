@@ -13,7 +13,7 @@ import (
 	"github.com/goairix/app/internal/application/file/event/handler"
 	service3 "github.com/goairix/app/internal/application/file/service"
 	service2 "github.com/goairix/app/internal/application/passport/service"
-	"github.com/goairix/app/internal/di/event"
+	event2 "github.com/goairix/app/internal/di/event"
 	"github.com/goairix/app/internal/di/provider"
 	"github.com/goairix/app/internal/domain/user/service"
 	"github.com/goairix/app/internal/infrastructure/adapter/user"
@@ -22,7 +22,7 @@ import (
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/file"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/permission"
 	user2 "github.com/goairix/app/internal/infrastructure/persistence/repository/user"
-	event2 "github.com/goairix/app/internal/infrastructure/server/event"
+	"github.com/goairix/app/internal/infrastructure/server/event"
 	"github.com/goairix/app/internal/infrastructure/server/grpc"
 	"github.com/goairix/app/internal/infrastructure/server/websocket"
 	grpc2 "github.com/goairix/app/internal/interfaces/grpc"
@@ -72,9 +72,7 @@ func initApp(ctx context.Context, cfg *config.Config, entries []entrySpec, owner
 	return app, nil
 }
 
-// Injectors from wire_entries.go:
-
-// Entry injectors run only after serviceEntries selects the corresponding business entry.
+// 以下 injector 只在对应入口启用时调用，复用 initApp 已打开的资源。
 func wirePassport(app *App) func(*gin.Engine) {
 	transactionManager := app.TxManager
 	storage := app.Storage
@@ -137,17 +135,13 @@ func wireWebSocket(app *App) *websocket.Server {
 	return server
 }
 
-func wireEvents(app *App) eventEntry {
+func wireEvents(app *App) *event.Server {
+	configConfig := app.Config
 	client := app.MessageQueue
 	logger := app.Logger
 	consumerService := provider.ProvideEventConsumerService(client, logger)
-	configConfig := app.Config
 	fileUploadedHandler := handler.NewFileUploadedHandler()
-	handlerRegistry := event.NewHandlerRegistry(fileUploadedHandler)
-	server := event2.NewEventServer(configConfig, consumerService, handlerRegistry)
-	diEventEntry := eventEntry{
-		consumer: consumerService,
-		server:   server,
-	}
-	return diEventEntry
+	handlerRegistry := event2.NewHandlerRegistry(fileUploadedHandler)
+	server := event.NewEventServer(configConfig, consumerService, handlerRegistry)
+	return server
 }
