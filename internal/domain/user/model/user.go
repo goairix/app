@@ -7,7 +7,6 @@ import (
 
 	sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
 	"github.com/goairix/app/internal/domain/user/valueobject"
-	sharedModel "github.com/goairix/app/internal/infrastructure/pkg/model"
 )
 
 // User 用户领域模型
@@ -19,7 +18,7 @@ type User struct {
 	WxOfficialOpenID    valueobject.WxOfficialOpenID
 	Nickname            string
 	Avatar              valueobject.Avatar
-	Status              sharedModel.BinaryStatus
+	Status              sharedVO.BinaryStatus // 用户账号是否启用。
 	CreatedAt           time.Time
 }
 
@@ -38,7 +37,7 @@ func NewUser(
 		WxMiniProgramOpenID: wxMiniProgramOpenID,
 		Nickname:            nickname,
 		Avatar:              avatar,
-		Status:              sharedModel.BinaryStatusTrue,
+		Status:              sharedVO.BinaryStatusTrue,
 	}
 	if err := u.Validate(); err != nil {
 		return nil, err

@@ -11,7 +11,6 @@ import (
 	sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
 	"github.com/goairix/app/internal/infrastructure/persistence/entity/permission"
 	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
-	sharedModel "github.com/goairix/app/internal/infrastructure/pkg/model"
 	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
 
@@ -96,7 +95,7 @@ func (repo *adminRepository) adminFromModel(admin *permission.Admin) *model.Admi
 		RealName:     admin.RealName,
 		Telephone:    telephone,
 		Remark:       admin.Remark,
-		IsSuper:      sharedModel.BinaryStatusByUint(admin.IsSuper),
-		Status:       sharedModel.BinaryStatusByUint(admin.Status),
+		IsSuper:      sharedVO.BinaryStatusByUint(admin.IsSuper),
+		Status:       sharedVO.BinaryStatusByUint(admin.Status),
 	}
 }

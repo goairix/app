@@ -16,7 +16,6 @@ import (
 	userRepository "github.com/goairix/app/internal/infrastructure/persistence/repository/user"
 	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
-	sharedModel "github.com/goairix/app/internal/infrastructure/pkg/model"
 )
 
 // 缓存DTO，避免领域值对象的私有字段导致JSON不完整
@@ -79,7 +78,7 @@ func toDomain(dto *userCacheDTO) *model.User {
 		WxOfficialOpenID:    wxoff,
 		Nickname:            dto.Nickname,
 		Avatar:              avatar,
-		Status:              sharedModel.BinaryStatusByUint(dto.Status),
+		Status:              sharedVO.BinaryStatusByUint(dto.Status),
 		CreatedAt:           dto.CreatedAt,
 	}
 }

@@ -1,9 +1,6 @@
 package model
 
-import (
-	sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
-	sharedModel "github.com/goairix/app/internal/infrastructure/pkg/model"
-)
+import sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
 
 type Admin struct {
 	ID           uint64
@@ -12,8 +9,8 @@ type Admin struct {
 	RealName     string
 	Telephone    sharedVO.Telephone
 	Remark       string
-	IsSuper      sharedModel.BinaryStatus
-	Status       sharedModel.BinaryStatus
+	IsSuper      sharedVO.BinaryStatus // 是否为超级管理员。
+	Status       sharedVO.BinaryStatus // 管理员账号是否启用。
 }
 
 func NewAdmin(
@@ -22,7 +19,7 @@ func NewAdmin(
 	realName string,
 	telephone sharedVO.Telephone,
 	remark string,
-	status sharedModel.BinaryStatus,
+	status sharedVO.BinaryStatus,
 ) (*Admin, error) {
 	return &Admin{
 		Username:     username,
@@ -30,7 +27,7 @@ func NewAdmin(
 		RealName:     realName,
 		Telephone:    telephone,
 		Remark:       remark,
-		IsSuper:      sharedModel.BinaryStatusFalse,
+		IsSuper:      sharedVO.BinaryStatusFalse,
 		Status:       status,
 	}, nil
 }

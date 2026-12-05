@@ -7,7 +7,6 @@ import (
 	"github.com/goairix/app/internal/domain/permission/repository"
 	sharedErrors "github.com/goairix/app/internal/domain/shared/errors"
 	sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
-	sharedModel "github.com/goairix/app/internal/infrastructure/pkg/model"
 	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
 
@@ -58,7 +57,7 @@ func (svc *permissionDomainService) CreateAdmin(
 		return nil, err
 	}
 
-	admin, err := model.NewAdmin(usernameVO, passwordVO, realName, telephoneVO, remark, sharedModel.BinaryStatusByUint(status))
+	admin, err := model.NewAdmin(usernameVO, passwordVO, realName, telephoneVO, remark, sharedVO.BinaryStatusByUint(status))
 	if err != nil {
 		return nil, err
 	}
