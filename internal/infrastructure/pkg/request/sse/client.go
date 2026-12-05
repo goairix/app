@@ -59,6 +59,22 @@ func NewSSEClient() *Client {
 	return &Client{httpClient: &http.Client{}}
 }
 
+// resolveEventName 保留旧接口约定，JSON 正文中有效的 event 字段优先。
+func resolveEventName(name, payload string) string {
+	if payload != "" {
+		var probe map[string]any
+		if sonic.Unmarshal([]byte(payload), &probe) == nil {
+			if event, ok := probe["event"].(string); ok && event != "" {
+				return event
+			}
+		}
+	}
+	if name == "" {
+		return "message"
+	}
+	return name
+}
+
 // Connect 建立SSE连接并解析事件
 // 返回：事件通道、错误通道、取消函数
 func (c *Client) Connect(ctx context.Context, url string, opts ...ConnectOption) (<-chan Event, <-chan error, func(), error) {
@@ -73,6 +89,7 @@ func (c *Client) Connect(ctx context.Context, url string, opts ...ConnectOption)
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	ctx, cancel := context.WithCancel(ctx)
 	req = req.WithContext(ctx)
 
 	// 必要请求头
@@ -84,9 +101,11 @@ func (c *Client) Connect(ctx context.Context, url string, opts ...ConnectOption)
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
+		cancel()
 		return nil, nil, nil, err
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		defer cancel()
 		defer func() {
 			_ = resp.Body.Close()
 		}()
@@ -101,10 +120,8 @@ func (c *Client) Connect(ctx context.Context, url string, opts ...ConnectOption)
 	evCh := make(chan Event, 128)
 	errCh := make(chan error, 1)
 
-	// 取消函数：关闭body即可终止读取
-	cancel := func() { _ = resp.Body.Close() }
-
 	go func() {
+		defer cancel()
 		defer close(evCh)
 		defer close(errCh)
 		defer func() {
@@ -119,30 +136,24 @@ func (c *Client) Connect(ctx context.Context, url string, opts ...ConnectOption)
 			retry     int
 		)
 
-		commit := func() {
+		commit := func() bool {
 			if len(dataLines) == 0 && eventName == "" && id == "" && retry == 0 { // 空消息忽略
-				return
+				return true
 			}
 			payload := strings.Join(dataLines, "\n")
-			// 标准：默认message；兼容payload内的event字段
-			resolved := eventName
-			if resolved == "" {
-				resolved = "message"
+			// 消费者可能已停止读通道，取消必须同时唤醒网络读取与事件投递。
+			select {
+			case evCh <- Event{ID: id, Event: resolveEventName(eventName, payload), Data: json.RawMessage(payload), Retry: retry}:
+			case <-ctx.Done():
+				return false
 			}
-			if payload != "" {
-				var probe map[string]any
-				if sonic.Unmarshal([]byte(payload), &probe) == nil {
-					if v, ok := probe["event"].(string); ok && v != "" {
-						resolved = v
-					}
-				}
-			}
-			evCh <- Event{ID: id, Event: resolved, Data: json.RawMessage(payload), Retry: retry}
 			// 重置状态
+			clear(dataLines)
 			dataLines = dataLines[:0]
 			eventName = ""
 			id = ""
 			retry = 0
+			return true
 		}
 
 		for {
@@ -157,7 +168,9 @@ func (c *Client) Connect(ctx context.Context, url string, opts ...ConnectOption)
 			line = strings.TrimRight(line, "\r\n")
 
 			if line == "" { // 消息边界
-				commit()
+				if !commit() {
+					return
+				}
 				continue
 			}
 			if strings.HasPrefix(line, ":") {

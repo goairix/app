@@ -11,6 +11,7 @@ import (
 
 	"github.com/bytedance/sonic"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestClientConnect_ParseStream(t *testing.T) {
@@ -177,6 +178,37 @@ func TestClientConnect_ErrorStatus(t *testing.T) {
 			assert.Nil(t, events)
 			assert.Nil(t, errs)
 			assert.Nil(t, cancel)
+		})
+	}
+}
+
+func TestStopWithUnreadEvents(t *testing.T) {
+	for _, how := range []string{"stop", "parent"} {
+		t.Run(how, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				_, _ = io.WriteString(w, strings.Repeat("data: 1\n\n", 256))
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+			}))
+			defer ts.Close()
+			parent, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			events, errs, stop, err := NewSSEClient().Connect(parent, ts.URL)
+			require.NoError(t, err)
+			defer stop()
+			require.Eventually(t, func() bool { return len(events) == cap(events) }, 3*time.Second, time.Millisecond)
+			if how == "parent" {
+				cancel()
+			} else {
+				stop()
+			}
+			// 等待解析协程退出，不从事件通道取数据。
+			select {
+			case <-errs:
+			case <-time.After(3 * time.Second):
+				t.Fatal("parser kept waiting for the consumer")
+			}
 		})
 	}
 }
