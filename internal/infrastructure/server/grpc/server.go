@@ -33,11 +33,15 @@ type Server struct {
 
 // NewServer constructs a local transport. Start binds its handlers and listener.
 func NewServer(cfg *config.Config, handlers *services.ServiceRegistry) *Server {
-	return &Server{config: cfg, handlers: handlers}
+	return &Server{
+		config:   cfg,
+		handlers: handlers,
+	}
 }
 
 func (s *Server) IsEnabled() bool { return s.config.Server.GRPC.Enabled }
-func (s *Server) Name() string    { return "gRPC" }
+
+func (s *Server) Name() string { return "gRPC" }
 
 // Services returns the logical discovery metadata of the handlers on this listener.
 func (s *Server) Services() []metadata.ServiceRegisterMetadata { return s.services }

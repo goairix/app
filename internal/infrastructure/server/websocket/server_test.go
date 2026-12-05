@@ -52,7 +52,12 @@ func dial(s *Server) (*websocket.Conn, error) {
 func expectClosed(t *testing.T, c *websocket.Conn) {
 	t.Helper()
 	_ = c.SetReadDeadline(time.Now().Add(time.Second))
-	if _, _, err := c.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseAbnormalClosure, websocket.CloseGoingAway, websocket.CloseNormalClosure) {
+	if _, _, err := c.ReadMessage(); !websocket.IsCloseError(
+		err,
+		websocket.CloseAbnormalClosure,
+		websocket.CloseGoingAway,
+		websocket.CloseNormalClosure,
+	) {
 		t.Fatalf("client did not observe server close: %v", err)
 	}
 }
@@ -61,16 +66,25 @@ func TestStopWaitsForConcurrentUpgrade(t *testing.T) {
 	cfg := new(config.Config)
 	cfg.Server.WebSocket.Host = "127.0.0.1"
 	entered, release := make(chan struct{}), make(chan struct{})
-	s := NewServer(cfg, ws.NewWebSocket(verifier(func(ctx context.Context, c *command.VerifyTokenCommand) (map[string]any, error) {
-		close(entered)
-		<-release
-		return verified(ctx, c)
-	})), nil)
+	s := NewServer(
+		cfg,
+		ws.NewWebSocket(
+			verifier(func(ctx context.Context, c *command.VerifyTokenCommand) (map[string]any, error) {
+				close(entered)
+				<-release
+				return verified(ctx, c)
+			}),
+		),
+		nil,
+	)
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
 	}
 	handshake := make(chan *websocket.Conn, 1)
-	go func() { conn, _ := dial(s); handshake <- conn }()
+	go func() {
+		conn, _ := dial(s)
+		handshake <- conn
+	}()
 	select {
 	case <-entered:
 	case <-time.After(3 * time.Second):
@@ -121,11 +135,17 @@ func startSpeech(t *testing.T, s *Server) *websocket.Conn {
 	}
 	t.Cleanup(func() { _ = c.Close() })
 	_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
-	if err := c.WriteMessage(websocket.TextMessage, []byte(`{"type":"speech","body":{"action":"start"}}`)); err != nil {
+	if err := c.WriteMessage(
+		websocket.TextMessage,
+		[]byte(`{"type":"speech","body":{"action":"start"}}`),
+	); err != nil {
 		t.Fatal(err)
 	}
 	var reply message.Message
-	if err := c.ReadJSON(&reply); err != nil || reply.Type != "message" || reply.Data != `{"content":"","is_end":false}` {
+	if err := c.ReadJSON(
+		&reply,
+	); err != nil || reply.Type != "message" ||
+		reply.Data != `{"content":"","is_end":false}` {
 		t.Fatalf("speech start: %+v, %v", reply, err)
 	}
 	return c
@@ -142,13 +162,20 @@ type speechCloud struct {
 // newSpeechCloud receives the signed CreateToken call and the SDK's recognition protocol.
 func newSpeechCloud(t *testing.T) *speechCloud {
 	t.Helper()
-	remote := &speechCloud{stopped: make(chan struct{}, 2), formats: make(chan string, 2)}
+	remote := &speechCloud{
+		stopped: make(chan struct{}, 2),
+		formats: make(chan string, 2),
+	}
 	cloud := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("X-Acs-Action") != "CreateToken" {
 			t.Errorf("token action = %q", r.Header.Get("X-Acs-Action"))
 		}
 		remote.tokenCalls.Add(1)
-		_, _ = fmt.Fprintf(w, `{"Token":{"Id":"test-token","ExpireTime":%d}}`, time.Now().Add(time.Hour).Unix())
+		_, _ = fmt.Fprintf(
+			w,
+			`{"Token":{"Id":"test-token","ExpireTime":%d}}`,
+			time.Now().Add(time.Hour).Unix(),
+		)
 	}))
 	t.Cleanup(cloud.Close)
 	remote.tokenURL, _ = url.Parse(cloud.URL)
@@ -169,12 +196,18 @@ func newSpeechCloud(t *testing.T) *speechCloud {
 			Header  struct{ Name, AppKey string }
 			Payload struct{ Format string }
 		}
-		if err := c.ReadJSON(&cmd); err != nil || cmd.Header.Name != "StartRecognition" || cmd.Header.AppKey != "app" {
+		if err := c.ReadJSON(
+			&cmd,
+		); err != nil || cmd.Header.Name != "StartRecognition" ||
+			cmd.Header.AppKey != "app" {
 			t.Errorf("recognition start=%+v err=%v", cmd, err)
 			return
 		}
 		remote.formats <- cmd.Payload.Format
-		if err := c.WriteMessage(websocket.TextMessage, []byte(`{"header":{"namespace":"SpeechRecognizer","name":"RecognitionStarted"}}`)); err != nil {
+		if err := c.WriteMessage(
+			websocket.TextMessage,
+			[]byte(`{"header":{"namespace":"SpeechRecognizer","name":"RecognitionStarted"}}`),
+		); err != nil {
 			t.Error(err)
 			return
 		}
@@ -202,7 +235,9 @@ func (c *speechCloud) configure(s *Server) {
 type updates chan []byte
 
 func (u updates) Load(context.Context) ([]byte, error) { return nil, nil }
-func (u updates) Close() error                         { return nil }
+
+func (u updates) Close() error { return nil }
+
 func (u updates) Watch(ctx context.Context, apply func([]byte)) error {
 	for {
 		select {
@@ -273,7 +308,10 @@ third_party:
 	}
 	defer func() { _ = s.Stop(context.Background()) }()
 	applied := make(chan struct{}, 1)
-	if err := r.Watch(t.Context(), func(cfg *config.Config) { config.Publish(cfg); applied <- struct{}{} }); err != nil {
+	if err := r.Watch(t.Context(), func(cfg *config.Config) {
+		config.Publish(cfg)
+		applied <- struct{}{}
+	}); err != nil {
 		t.Fatal(err)
 	}
 	u <- []byte("cache: {driver: redis}\nthird_party: {tts: {speech_voice_format: wav}}")
@@ -326,7 +364,11 @@ third_party:
 		restart.Redis.Enabled = new(true)
 		restart.Server.WebSocket.Host = "127.0.0.1"
 		restart.Server.WebSocket.Port = 0
-		rs := NewServer(&restart, ws.NewWebSocket(verifier(verified)), cache.NewRedisWithClient(client, prefix))
+		rs := NewServer(
+			&restart,
+			ws.NewWebSocket(verifier(verified)),
+			cache.NewRedisWithClient(client, prefix),
+		)
 		remote.configure(rs)
 		if err := rs.Start(); err != nil {
 			t.Fatal(err)

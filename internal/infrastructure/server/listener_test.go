@@ -10,7 +10,20 @@ import (
 )
 
 func TestListenerReadinessAndAddress(t *testing.T) {
-	for _, tc := range []struct{ listen, want string }{{"127.0.0.1:0", "127.0.0.1"}, {"0.0.0.0:0", "127.0.0.1"}, {"[::]:0", "::1"}} {
+	for _, tc := range []struct{ listen, want string }{
+		{
+			"127.0.0.1:0",
+			"127.0.0.1",
+		},
+		{
+			"0.0.0.0:0",
+			"127.0.0.1",
+		},
+		{
+			"[::]:0",
+			"::1",
+		},
+	} {
 		t.Run(tc.listen, func(t *testing.T) {
 			ln, err := ListenTCP(tc.listen)
 			if err != nil {
@@ -19,12 +32,16 @@ func TestListenerReadinessAndAddress(t *testing.T) {
 			t.Cleanup(func() { _ = ln.Close() })
 			host := netip.MustParseAddr(tc.want)
 			configuredHost, _, _ := net.SplitHostPort(tc.listen)
-			addr, err := advertiseAddress(ln.Addr().String(), configuredHost, func(v4 bool) (netip.Addr, error) {
-				if v4 != host.Is4() {
-					t.Fatal("wrong address family")
-				}
-				return host, nil
-			})
+			addr, err := advertiseAddress(
+				ln.Addr().String(),
+				configuredHost,
+				func(v4 bool) (netip.Addr, error) {
+					if v4 != host.Is4() {
+						t.Fatal("wrong address family")
+					}
+					return host, nil
+				},
+			)
 			if err != nil || addr.Addr() != host || int(addr.Port()) != ln.Addr().(*net.TCPAddr).Port {
 				t.Fatalf("advertised %v: %v", addr, err)
 			}
@@ -60,6 +77,7 @@ func TestListenerReadinessAndAddress(t *testing.T) {
 		})
 	}
 }
+
 func TestListenerEarlyFailure(t *testing.T) {
 	l, e := ListenTCP("127.0.0.1:0")
 	if e != nil {

@@ -8,9 +8,10 @@ import (
 	"time"
 
 	"github.com/bytedance/sonic"
-	appmq "github.com/goairix/app/internal/infrastructure/pkg/mq"
 	mqv2 "github.com/goairix/mq/v2"
 	"go.uber.org/zap"
+
+	appmq "github.com/goairix/app/internal/infrastructure/pkg/mq"
 )
 
 // handlerWrapper 处理器包装器
@@ -20,7 +21,13 @@ type handlerWrapper struct {
 }
 
 // createEvent 根据事件数据创建事件对象
-func (w *handlerWrapper) createEvent(eventType string, eventData json.RawMessage, timestamp time.Time, aggregateID, aggregateName string) any {
+func (w *handlerWrapper) createEvent(
+	eventType string,
+	eventData json.RawMessage,
+	timestamp time.Time,
+	aggregateID string,
+	aggregateName string,
+) any {
 	if aggregateID != "" && aggregateName != "" {
 		// 创建领域事件
 		return BaseDomainEvent[json.RawMessage]{
@@ -43,9 +50,17 @@ func (w *handlerWrapper) createEvent(eventType string, eventData json.RawMessage
 }
 
 // handle 处理事件
-func (w *handlerWrapper) handle(ctx context.Context, eventType string, eventData json.RawMessage, timestamp time.Time, aggregateID, aggregateName string) error {
+func (w *handlerWrapper) handle(
+	ctx context.Context,
+	eventType string,
+	eventData json.RawMessage,
+	timestamp time.Time,
+	aggregateID string,
+	aggregateName string,
+) error {
 	// 记录开始处理事件
-	w.logger.Debug("Handler starting to process event",
+	w.logger.Debug(
+		"Handler starting to process event",
 		zap.String("eventType", eventType),
 		zap.String("handlerType", fmt.Sprintf("%T", w.handler)),
 		zap.String("aggregateID", aggregateID),
@@ -53,7 +68,13 @@ func (w *handlerWrapper) handle(ctx context.Context, eventType string, eventData
 	)
 
 	// 创建事件对象
-	event := w.createEvent(eventType, eventData, timestamp, aggregateID, aggregateName)
+	event := w.createEvent(
+		eventType,
+		eventData,
+		timestamp,
+		aggregateID,
+		aggregateName,
+	)
 	if event == nil {
 		err := fmt.Errorf("failed to create event object for type: %s", eventType)
 		w.logger.Error("Event creation failed", zap.Error(err))
@@ -62,7 +83,8 @@ func (w *handlerWrapper) handle(ctx context.Context, eventType string, eventData
 
 	// 处理事件
 	if err := w.handler.Handle(ctx, event); err != nil {
-		w.logger.Error("Handler failed to process event",
+		w.logger.Error(
+			"Handler failed to process event",
 			zap.String("eventType", eventType),
 			zap.String("handlerType", fmt.Sprintf("%T", w.handler)),
 			zap.Error(err),
@@ -70,7 +92,8 @@ func (w *handlerWrapper) handle(ctx context.Context, eventType string, eventData
 		return fmt.Errorf("handler %T failed to process event %s: %w", w.handler, eventType, err)
 	}
 
-	w.logger.Debug("Handler successfully processed event",
+	w.logger.Debug(
+		"Handler successfully processed event",
 		zap.String("eventType", eventType),
 		zap.String("handlerType", fmt.Sprintf("%T", w.handler)),
 	)
@@ -133,7 +156,8 @@ func (s *ConsumerService) SubscribeHandler(handler any) error {
 	registeredCount := 0
 	for _, eventType := range interestedTypes {
 		if eventType == "" {
-			s.logger.Warn("Skipping empty event type for handler",
+			s.logger.Warn(
+				"Skipping empty event type for handler",
 				zap.String("handlerType", fmt.Sprintf("%T", handler)),
 			)
 			continue
@@ -142,7 +166,8 @@ func (s *ConsumerService) SubscribeHandler(handler any) error {
 		s.handlers[eventType] = append(s.handlers[eventType], wrapper)
 		registeredCount++
 
-		s.logger.Info("Registered handler for event type",
+		s.logger.Info(
+			"Registered handler for event type",
 			zap.String("eventType", eventType),
 			zap.String("handlerType", fmt.Sprintf("%T", handler)),
 			zap.Int("totalHandlersForType", len(s.handlers[eventType])),
@@ -153,7 +178,8 @@ func (s *ConsumerService) SubscribeHandler(handler any) error {
 		return fmt.Errorf("no valid event types found for handler %T", handler)
 	}
 
-	s.logger.Info("Handler registration completed",
+	s.logger.Info(
+		"Handler registration completed",
 		zap.String("handlerType", fmt.Sprintf("%T", handler)),
 		zap.Int("registeredEventTypes", registeredCount),
 	)
@@ -185,9 +211,13 @@ func (s *ConsumerService) Start(ctx context.Context) error {
 
 	// 先创建订阅，RabbitMQ 发布前必须有目标队列。
 	for _, eventType := range eventTypes {
-		sub := mqv2.Subscription{Topic: eventType, Name: appmq.QueuePrefix}
+		sub := mqv2.Subscription{
+			Topic: eventType,
+			Name:  appmq.QueuePrefix,
+		}
 		if err := s.consumer.Prepare(ctx, sub); err != nil {
-			s.logger.Error("Failed to subscribe to event type",
+			s.logger.Error(
+				"Failed to subscribe to event type",
 				zap.String("eventType", eventType),
 				zap.Error(err),
 			)
@@ -202,7 +232,10 @@ func (s *ConsumerService) Start(ctx context.Context) error {
 	s.mu.Unlock()
 	var workers sync.WaitGroup
 	for _, eventType := range eventTypes {
-		sub := mqv2.Subscription{Topic: eventType, Name: appmq.QueuePrefix}
+		sub := mqv2.Subscription{
+			Topic: eventType,
+			Name:  appmq.QueuePrefix,
+		}
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
@@ -214,7 +247,8 @@ func (s *ConsumerService) Start(ctx context.Context) error {
 		close(done)
 	}()
 
-	s.logger.Info("Event consumer service started successfully",
+	s.logger.Info(
+		"Event consumer service started successfully",
 		zap.Int("totalEventTypes", len(eventTypes)),
 		zap.Strings("eventTypes", eventTypes),
 	)
@@ -246,7 +280,11 @@ func (s *ConsumerService) runSubscription(ctx context.Context, sub mqv2.Subscrip
 		if ctx.Err() != nil {
 			return
 		}
-		s.logger.Error("Event subscription stopped", zap.String("eventType", sub.Topic), zap.Error(err))
+		s.logger.Error(
+			"Event subscription stopped",
+			zap.String("eventType", sub.Topic),
+			zap.Error(err),
+		)
 		timer := time.NewTimer(time.Second)
 		select {
 		case <-ctx.Done():
@@ -271,7 +309,8 @@ func (s *ConsumerService) handleMessage(ctx context.Context, msg mqv2.Message) e
 	// 解析事件数据
 	data, err := s.parseEventData(msg.Payload)
 	if err != nil {
-		s.logger.Error("Failed to parse event data",
+		s.logger.Error(
+			"Failed to parse event data",
 			zap.String("eventType", eventType),
 			zap.Error(err),
 		)
@@ -308,17 +347,31 @@ type eventData struct {
 }
 
 // processEvent 处理事件
-func (s *ConsumerService) processEvent(ctx context.Context, eventType string, data *eventData, handlers []*handlerWrapper) error {
+func (s *ConsumerService) processEvent(
+	ctx context.Context,
+	eventType string,
+	data *eventData,
+	handlers []*handlerWrapper,
+) error {
 	var errs []error
 
 	for i, wrapper := range handlers {
-		s.logger.Debug("Processing event with handler",
+		s.logger.Debug(
+			"Processing event with handler",
 			zap.String("eventType", eventType),
 			zap.Int("handlerIndex", i),
 		)
 
-		if err := wrapper.handle(ctx, eventType, data.Data, data.Timestamp, data.AggregateID, data.AggregateName); err != nil {
-			s.logger.Error("Handler failed to process event",
+		if err := wrapper.handle(
+			ctx,
+			eventType,
+			data.Data,
+			data.Timestamp,
+			data.AggregateID,
+			data.AggregateName,
+		); err != nil {
+			s.logger.Error(
+				"Handler failed to process event",
 				zap.String("eventType", eventType),
 				zap.Int("handlerIndex", i),
 				zap.Error(err),
@@ -328,10 +381,16 @@ func (s *ConsumerService) processEvent(ctx context.Context, eventType string, da
 	}
 
 	if len(errs) > 0 {
-		return fmt.Errorf("failed to process event %s with %d errors: %v", eventType, len(errs), errs)
+		return fmt.Errorf(
+			"failed to process event %s with %d errors: %v",
+			eventType,
+			len(errs),
+			errs,
+		)
 	}
 
-	s.logger.Debug("Event processed successfully",
+	s.logger.Debug(
+		"Event processed successfully",
 		zap.String("eventType", eventType),
 		zap.Int("handlerCount", len(handlers)),
 	)

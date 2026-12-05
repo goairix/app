@@ -43,16 +43,27 @@ func NewServer(cfg *config.Config, ws *webSocket.WebSocket, tokens cache.Cache) 
 		addr:   net.JoinHostPort(cfg.Server.WebSocket.Host, strconv.Itoa(cfg.Server.WebSocket.Port)),
 	}
 	if cfg.ThirdParty.TTS.SpeechProvider == string(driver.ProviderAliyun) {
-		s.cloud = &aliyun.Service{Config: cfg, Tokens: tokens}
+		s.cloud = &aliyun.Service{
+			Config: cfg,
+			Tokens: tokens,
+		}
 	}
 	tracer := noop.NewTracerProvider().Tracer("")
 	if cfg.Monitor.IsEnabled() {
 		tracer = otel.Tracer(resource.ServiceName(cfg) + ".websocket")
 	}
 	s.hub = websocket.NewHub(tracer)
-	sessions := speech.NewManager(cfg.ThirdParty.TTS.SpeechVoiceFormat, func(ctx context.Context) (driver.SpeechTextConverter, error) {
-		return tts.CreateSpeechToText(ctx, driver.Provider(cfg.ThirdParty.TTS.SpeechProvider), s.cloud)
-	}, s.hub.SendMessage)
+	sessions := speech.NewManager(
+		cfg.ThirdParty.TTS.SpeechVoiceFormat,
+		func(ctx context.Context) (driver.SpeechTextConverter, error) {
+			return tts.CreateSpeechToText(
+				ctx,
+				driver.Provider(cfg.ThirdParty.TTS.SpeechProvider),
+				s.cloud,
+			)
+		},
+		s.hub.SendMessage,
+	)
 	handlers := webSocket.Handlers{Manager: sessions}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws/v1/message", func(w http.ResponseWriter, r *http.Request) {
@@ -67,7 +78,8 @@ func NewServer(cfg *config.Config, ws *webSocket.WebSocket, tokens cache.Cache) 
 }
 
 func (s *Server) IsEnabled() bool { return s.config.Server.WebSocket.Enabled }
-func (s *Server) Name() string    { return "WebSocket" }
+
+func (s *Server) Name() string { return "WebSocket" }
 
 // Start listens before returning and runs the HTTP server in the background.
 func (s *Server) Start() error {

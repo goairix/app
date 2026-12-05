@@ -35,9 +35,15 @@ func (l *readyListener) Accept() (net.Conn, error) {
 // Serve takes ownership of the listener and exposes the same socket's readiness.
 func Serve(l net.Listener, serve func(net.Listener) error) *Serving {
 	ready, done := make(chan struct{}), make(chan struct{})
-	p := &Serving{Ready: ready, Done: done}
+	p := &Serving{
+		Ready: ready,
+		Done:  done,
+	}
 	go func() {
-		p.err = serve(&readyListener{Listener: l, ready: ready})
+		p.err = serve(&readyListener{
+			Listener: l,
+			ready:    ready,
+		})
 		_ = l.Close()
 		close(done)
 	}()
@@ -78,7 +84,10 @@ func advertiseAddress(bound, configuredHost string, selectHost func(bool) (netip
 		// A listener bound to 0.0.0.0 may report [::] on a dual-stack OS.
 		// Use the configured wildcard to choose the address advertised to clients.
 		preferIPv4 := ip.Is4() || configuredHost == ""
-		if requested, parseErr := netip.ParseAddr(strings.Trim(configuredHost, "[]")); parseErr == nil && requested.IsUnspecified() {
+		if requested, parseErr := netip.ParseAddr(
+			strings.Trim(configuredHost, "[]"),
+		); parseErr == nil &&
+			requested.IsUnspecified() {
 			preferIPv4 = requested.Unmap().Is4()
 		}
 		ip, err = selectHost(preferIPv4)

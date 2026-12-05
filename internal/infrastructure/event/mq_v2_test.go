@@ -8,10 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goairix/app/internal/infrastructure/config"
-	appmq "github.com/goairix/app/internal/infrastructure/pkg/mq"
 	mqv2 "github.com/goairix/mq/v2"
 	"go.uber.org/zap"
+
+	"github.com/goairix/app/internal/infrastructure/config"
+	appmq "github.com/goairix/app/internal/infrastructure/pkg/mq"
 )
 
 type testEventHandler struct {
@@ -26,7 +27,10 @@ func (h *testEventHandler) Handle(_ context.Context, event any) error {
 }
 
 func TestMQV2PublishesAndConsumesDomainEvent(t *testing.T) {
-	client, err := appmq.Init(t.Context(), &config.Config{MessageQueue: config.MessageQueue{Enabled: true, Driver: "memory"}})
+	client, err := appmq.Init(t.Context(), &config.Config{MessageQueue: config.MessageQueue{
+		Enabled: true,
+		Driver:  "memory",
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,12 +45,19 @@ func TestMQV2PublishesAndConsumesDomainEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = consumer.Stop(context.Background()) })
-	if err := bus.PublishEvent(context.Background(), NewDomainEvent("file.uploaded", "file-1", "file", map[string]string{"name": "a.txt"})); err != nil {
+	uploaded := NewDomainEvent(
+		"file.uploaded",
+		"file-1",
+		"file",
+		map[string]string{"name": "a.txt"},
+	)
+	if err := bus.PublishEvent(context.Background(), uploaded); err != nil {
 		t.Fatal(err)
 	}
 	select {
 	case got := <-handler.received:
-		if got.Type != "file.uploaded" || got.AggID != "file-1" || got.AggName != "file" || string(got.Data) != `{"name":"a.txt"}` {
+		if got.Type != "file.uploaded" || got.AggID != "file-1" || got.AggName != "file" ||
+			string(got.Data) != `{"name":"a.txt"}` {
 			t.Fatalf("unexpected event: %+v", got)
 		}
 	case <-time.After(3 * time.Second):
@@ -76,7 +87,12 @@ func (s *flakySubscriber) Run(ctx context.Context, _ mqv2.Subscription, handler 
 }
 
 func TestConsumerRestartsAfterTransportFailure(t *testing.T) {
-	payload, err := json.Marshal(NewDomainEvent("file.uploaded", "file-2", "file", map[string]string{"name": "b.txt"}))
+	payload, err := json.Marshal(NewDomainEvent(
+		"file.uploaded",
+		"file-2",
+		"file",
+		map[string]string{"name": "b.txt"},
+	))
 	if err != nil {
 		t.Fatal(err)
 	}
