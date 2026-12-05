@@ -5,7 +5,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/goairix/app/internal/infrastructure/persistence/entity/user"
-	"github.com/goairix/app/internal/infrastructure/pkg/db"
 	"github.com/goairix/app/internal/infrastructure/pkg/model"
 )
 
@@ -17,7 +16,7 @@ var userMigrations = []*gormigrate.Migration{
 			if err != nil {
 				return err
 			}
-			model.TableComment(tx, db.Driver(), (user.User{}).TableName(), "用户表")
+			model.TableComment(tx, tx.Name(), (user.User{}).TableName(), "用户表")
 			return nil
 		},
 		Rollback: func(tx *gorm.DB) error {

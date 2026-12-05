@@ -5,7 +5,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/goairix/app/internal/infrastructure/persistence/entity/permission"
-	"github.com/goairix/app/internal/infrastructure/pkg/db"
 	"github.com/goairix/app/internal/infrastructure/pkg/model"
 )
 
@@ -17,9 +16,9 @@ var permissionMigrations = []*gormigrate.Migration{
 			if err != nil {
 				return err
 			}
-			model.TableComment(tx, db.Driver(), (permission.Admin{}).TableName(), "管理员表")
-			model.TableComment(tx, db.Driver(), (permission.Permission{}).TableName(), "管理权限节点表")
-			model.TableComment(tx, db.Driver(), (permission.AdminHasPermission{}).TableName(), "管理员权限关联表")
+			model.TableComment(tx, tx.Name(), (permission.Admin{}).TableName(), "管理员表")
+			model.TableComment(tx, tx.Name(), (permission.Permission{}).TableName(), "管理权限节点表")
+			model.TableComment(tx, tx.Name(), (permission.AdminHasPermission{}).TableName(), "管理员权限关联表")
 			return nil
 		},
 		Rollback: func(tx *gorm.DB) error {

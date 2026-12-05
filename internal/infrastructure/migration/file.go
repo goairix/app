@@ -5,7 +5,6 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/goairix/app/internal/infrastructure/persistence/entity/file"
-	"github.com/goairix/app/internal/infrastructure/pkg/db"
 	"github.com/goairix/app/internal/infrastructure/pkg/model"
 )
 
@@ -16,8 +15,8 @@ var fileMigrations = []*gormigrate.Migration{
 			if err := tx.AutoMigrate(&file.File{}, &file.MultipartUpload{}); err != nil {
 				return err
 			}
-			model.TableComment(tx, db.Driver(), (file.File{}).TableName(), "文件记录表")
-			model.TableComment(tx, db.Driver(), (file.MultipartUpload{}).TableName(), "文件分片上传记录表")
+			model.TableComment(tx, tx.Name(), (file.File{}).TableName(), "文件记录表")
+			model.TableComment(tx, tx.Name(), (file.MultipartUpload{}).TableName(), "文件分片上传记录表")
 			return nil
 		},
 		Rollback: func(tx *gorm.DB) error {

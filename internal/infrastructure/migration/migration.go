@@ -2,6 +2,7 @@ package migration
 
 import (
 	"context"
+	"slices"
 
 	"github.com/go-gormigrate/gormigrate/v2"
 
@@ -10,26 +11,22 @@ import (
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
 )
 
-// 定义数据库迁移
-var migrations []*gormigrate.Migration
-
-func margeMigrations() {
-	migrations = append(migrations, permissionMigrations...)
-	migrations = append(migrations, userMigrations...)
-	migrations = append(migrations, fileMigrations...)
+// migrations returns each migration once for each startup, including after a failed attempt.
+func migrations() []*gormigrate.Migration {
+	return slices.Concat(permissionMigrations, userMigrations, fileMigrations)
 }
 
 // Migrate 执行数据库迁移
 func Migrate(ctx context.Context, tx transactions.TransactionManager) error {
 	logger.Info(ctx, "开始数据库迁移")
 
-	margeMigrations()
-	if len(migrations) == 0 {
+	steps := migrations()
+	if len(steps) == 0 {
 		return nil
 	}
 
 	// 自动迁移数据库表结构
-	err := gormigrate.New(tx.GetTx(ctx), gormigrate.DefaultOptions, migrations).Migrate()
+	err := gormigrate.New(tx.GetTx(ctx), gormigrate.DefaultOptions, steps).Migrate()
 	if err != nil {
 		logger.Error(ctx, "数据库迁移失败", logger.ErrorField(err))
 		return err
@@ -43,16 +40,16 @@ func Migrate(ctx context.Context, tx transactions.TransactionManager) error {
 func Rollback(ctx context.Context, tx transactions.TransactionManager, version ...string) error {
 	logger.Info(ctx, "开始数据库迁移回滚")
 
-	margeMigrations()
-	if len(migrations) == 0 {
+	steps := migrations()
+	if len(steps) == 0 {
 		return nil
 	}
 
 	var err error
 	if len(version) > 0 {
-		err = gormigrate.New(tx.GetTx(ctx), gormigrate.DefaultOptions, migrations).RollbackTo(version[0])
+		err = gormigrate.New(tx.GetTx(ctx), gormigrate.DefaultOptions, steps).RollbackTo(version[0])
 	} else {
-		err = gormigrate.New(tx.GetTx(ctx), gormigrate.DefaultOptions, migrations).RollbackLast()
+		err = gormigrate.New(tx.GetTx(ctx), gormigrate.DefaultOptions, steps).RollbackLast()
 	}
 	if err != nil {
 		logger.Error(ctx, "数据库迁移回滚失败", logger.ErrorField(err))
@@ -69,7 +66,9 @@ func Seed(ctx context.Context, tx transactions.TransactionManager) error {
 
 	// 检查是否已有管理员用户
 	var count int64
-	tx.GetTx(ctx).Model(&permission.Admin{}).Count(&count)
+	if err := tx.GetTx(ctx).Model(&permission.Admin{}).Count(&count).Error; err != nil {
+		return err
+	}
 
 	// 如果没有管理员用户，就创建一个
 	if count == 0 {
