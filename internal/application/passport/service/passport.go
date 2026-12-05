@@ -69,7 +69,10 @@ func NewPassportApplicationService(
 	}
 }
 
-func (svc *passportApplicationService) Login(ctx context.Context, cmd *command.LoginCommand) (*response.LoginResponse, error) {
+func (svc *passportApplicationService) Login(
+	ctx context.Context,
+	cmd *command.LoginCommand,
+) (*response.LoginResponse, error) {
 	spanCtx, span := trace.Tracer().Start(ctx, passportTraceSpanName+".Login")
 	defer span.End()
 
@@ -139,7 +142,10 @@ func (svc *passportApplicationService) Login(ctx context.Context, cmd *command.L
 	}, nil
 }
 
-func (svc *passportApplicationService) RefreshToken(ctx context.Context, refreshToken string) (*response.LoginResponse, error) {
+func (svc *passportApplicationService) RefreshToken(
+	ctx context.Context,
+	refreshToken string,
+) (*response.LoginResponse, error) {
 	spanCtx, span := trace.Tracer().Start(ctx, passportTraceSpanName+".RefreshToken")
 	defer span.End()
 
@@ -164,7 +170,10 @@ func (svc *passportApplicationService) RefreshToken(ctx context.Context, refresh
 	}, nil
 }
 
-func (svc *passportApplicationService) userLogin(ctx context.Context, cmd *command.LoginCommand) (*model.UserLoginInfo, error) {
+func (svc *passportApplicationService) userLogin(
+	ctx context.Context,
+	cmd *command.LoginCommand,
+) (*model.UserLoginInfo, error) {
 	if cmd.GrantType != "wx_code" && cmd.GrantType != "wx_telephone" {
 		return nil, passportErrors.ErrPassportUserGrantTypeInvalid
 	}
@@ -173,7 +182,11 @@ func (svc *passportApplicationService) userLogin(ctx context.Context, cmd *comma
 	}
 	openID, unionID, err := svc.wechat.IDsByCode(ctx, cmd.WxCode)
 	if err != nil {
-		logger.Error(ctx, passportErrors.ErrPassportGetWxUserFailed.Message, logger.ErrorField(err))
+		logger.Error(
+			ctx,
+			passportErrors.ErrPassportGetWxUserFailed.Message,
+			logger.ErrorField(err),
+		)
 		return nil, passportErrors.ErrPassportGetWxUserFailed.WrapNew(err)
 	}
 	if openID == "" {
@@ -194,7 +207,12 @@ func (svc *passportApplicationService) userLogin(ctx context.Context, cmd *comma
 }
 
 // loginWithWeChatIdentity 仅接受通过微信服务端校验的标识和手机号。
-func (svc *passportApplicationService) loginWithWeChatIdentity(ctx context.Context, openID, unionID, telephone string) (*model.UserLoginInfo, error) {
+func (svc *passportApplicationService) loginWithWeChatIdentity(
+	ctx context.Context,
+	openID string,
+	unionID string,
+	telephone string,
+) (*model.UserLoginInfo, error) {
 	var user *userModel.User
 	var err error
 	if telephone != "" {
@@ -204,7 +222,11 @@ func (svc *passportApplicationService) loginWithWeChatIdentity(ctx context.Conte
 			user, err = svc.userDomainService.FindByWxUnionId(ctx, unionID)
 		}
 		if err == nil && (user == nil || user.ID == uuid.Nil) {
-			user, err = svc.userDomainService.FindByOpenId(ctx, valueobject.PlatformWxMinioProgram.String(), openID)
+			user, err = svc.userDomainService.FindByOpenId(
+				ctx,
+				valueobject.PlatformWxMinioProgram.String(),
+				openID,
+			)
 		}
 	}
 	if err != nil {
@@ -214,7 +236,14 @@ func (svc *passportApplicationService) loginWithWeChatIdentity(ctx context.Conte
 		if telephone == "" {
 			return &model.UserLoginInfo{Registered: false}, nil
 		}
-		user, err = svc.userDomainService.Create(ctx, telephone, unionID, openID, "", "")
+		user, err = svc.userDomainService.Create(
+			ctx,
+			telephone,
+			unionID,
+			openID,
+			"",
+			"",
+		)
 		if err != nil {
 			return nil, err
 		}
@@ -245,7 +274,10 @@ func (svc *passportApplicationService) loginWithWeChatIdentity(ctx context.Conte
 	}, nil
 }
 
-func (svc *passportApplicationService) amsLogin(ctx context.Context, cmd *command.LoginCommand) (*model.AdminLoginInfo, error) {
+func (svc *passportApplicationService) amsLogin(
+	ctx context.Context,
+	cmd *command.LoginCommand,
+) (*model.AdminLoginInfo, error) {
 	username, err := sharedVO.NewUsername(cmd.Username)
 	if err != nil {
 		return nil, err
@@ -256,7 +288,11 @@ func (svc *passportApplicationService) amsLogin(ctx context.Context, cmd *comman
 
 	admin, err := svc.adminRepository.FindByUsername(ctx, username)
 	if err != nil {
-		logger.Error(ctx, passportErrors.ErrAdminUsernameQueryFailed.Message, logger.ErrorField(err))
+		logger.Error(
+			ctx,
+			passportErrors.ErrAdminUsernameQueryFailed.Message,
+			logger.ErrorField(err),
+		)
 		return nil, passportErrors.ErrAdminUsernameQueryFailed.WrapNew(err)
 	}
 	if admin == nil || admin.ID <= 0 {

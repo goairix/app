@@ -35,10 +35,26 @@ func (t *TracedFileDomainService) Info(ctx context.Context, id uuid.UUID) (*file
 	return t.inner.Info(spanCtx, id)
 }
 
-func (t *TracedFileDomainService) List(ctx context.Context, mediaType fileVO.MediaType, keyword, orderBy, orderType string, page, pageSize int) ([]fileModel.File, int64, error) {
+func (t *TracedFileDomainService) List(
+	ctx context.Context,
+	mediaType fileVO.MediaType,
+	keyword string,
+	orderBy string,
+	orderType string,
+	page int,
+	pageSize int,
+) ([]fileModel.File, int64, error) {
 	spanCtx, span := trace.Tracer().Start(ctx, t.baseSpan+".List")
 	defer span.End()
-	return t.inner.List(spanCtx, mediaType, keyword, orderBy, orderType, page, pageSize)
+	return t.inner.List(
+		spanCtx,
+		mediaType,
+		keyword,
+		orderBy,
+		orderType,
+		page,
+		pageSize,
+	)
 }
 
 func (t *TracedFileDomainService) Delete(ctx context.Context, id uuid.UUID, ids []uuid.UUID) error {

@@ -60,13 +60,25 @@ func TestAdminTokenLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	password, err := sharedVO.NewPassword("B7p!m2Qr")
 	require.NoError(t, err)
-	admin := &permissionModel.Admin{ID: math.MaxUint64, Username: username, SafePassword: password, Status: sharedVO.BinaryStatusTrue}
+	admin := &permissionModel.Admin{
+		ID:           math.MaxUint64,
+		Username:     username,
+		SafePassword: password,
+		Status:       sharedVO.BinaryStatusTrue,
+	}
 	repo := &loginAdmins{admin: admin}
 	svc := NewPassportApplicationService(nil, nil, repo, nil, nil)
-	login := &command.LoginCommand{UserType: "ams", Username: username.Value(), Password: "B7p!m2Qr"}
+	login := &command.LoginCommand{
+		UserType: "ams",
+		Username: username.Value(),
+		Password: "B7p!m2Qr",
+	}
 	first, err := svc.Login(ctx, login)
 	require.NoError(t, err)
-	biz := &command.VerifyTokenCommand{UserType: "ams", Token: first.Token.(string)}
+	biz := &command.VerifyTokenCommand{
+		UserType: "ams",
+		Token:    first.Token.(string),
+	}
 	refresh := first.RefreshToken.(string)
 	identity, err := svc.VerifyToken(ctx, biz)
 	require.NoError(t, err)
@@ -74,7 +86,10 @@ func TestAdminTokenLifecycle(t *testing.T) {
 
 	second, err := svc.RefreshToken(ctx, refresh)
 	require.NoError(t, err)
-	identity, err = svc.VerifyToken(ctx, &command.VerifyTokenCommand{UserType: "ams", Token: second.Token.(string)})
+	identity, err = svc.VerifyToken(ctx, &command.VerifyTokenCommand{
+		UserType: "ams",
+		Token:    second.Token.(string),
+	})
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, identity["admin_id"])
 	_, err = svc.RefreshToken(ctx, second.RefreshToken.(string))
@@ -82,9 +97,15 @@ func TestAdminTokenLifecycle(t *testing.T) {
 
 	_, err = svc.RefreshToken(ctx, biz.Token)
 	require.ErrorIs(t, err, passportErrors.ErrBizTokenCannotUsedForRefreshToken)
-	_, err = svc.VerifyToken(ctx, &command.VerifyTokenCommand{UserType: "ams", Token: refresh})
+	_, err = svc.VerifyToken(ctx, &command.VerifyTokenCommand{
+		UserType: "ams",
+		Token:    refresh,
+	})
 	require.ErrorIs(t, err, passportErrors.ErrRefreshTokenCannotUsedForBizToken)
-	_, err = svc.VerifyToken(ctx, &command.VerifyTokenCommand{UserType: "user", Token: biz.Token})
+	_, err = svc.VerifyToken(ctx, &command.VerifyTokenCommand{
+		UserType: "user",
+		Token:    biz.Token,
+	})
 	require.Error(t, err)
 
 	admin.Status = sharedVO.BinaryStatusFalse
@@ -153,14 +174,32 @@ func TestVerifiedWeChatLogin(t *testing.T) {
 	require.NoError(t, err)
 	avatar, err := userVO.NewAvatar("portraits/u.png")
 	require.NoError(t, err)
-	profile := &userModel.User{ID: uuid.New(), Status: sharedVO.BinaryStatusFalse, WxMiniProgramOpenID: openID, Telephone: phone, Avatar: avatar}
+	profile := &userModel.User{
+		ID:                  uuid.New(),
+		Status:              sharedVO.BinaryStatusFalse,
+		WxMiniProgramOpenID: openID,
+		Telephone:           phone,
+		Avatar:              avatar,
+	}
 	repo := &loginUsers{profile: profile}
-	svc := &passportApplicationService{userRepository: repo, userDomainService: userService.NewUserDomainService(repo), avatarURLs: loginAvatar{}}
-	_, err = svc.Login(ctx, &command.LoginCommand{UserType: "user", GrantType: "openid"})
+	svc := &passportApplicationService{
+		userRepository:    repo,
+		userDomainService: userService.NewUserDomainService(repo),
+		avatarURLs:        loginAvatar{},
+	}
+	_, err = svc.Login(ctx, &command.LoginCommand{
+		UserType:  "user",
+		GrantType: "openid",
+	})
 	require.ErrorIs(t, err, passportErrors.ErrPassportUserGrantTypeInvalid)
 
 	for _, telephone := range []string{"", phone.Value()} {
-		info, err := svc.loginWithWeChatIdentity(ctx, openID.Value(), "verified-union-id", telephone)
+		info, err := svc.loginWithWeChatIdentity(
+			ctx,
+			openID.Value(),
+			"verified-union-id",
+			telephone,
+		)
 		require.ErrorIs(t, err, userErrors.ErrUserDisabled)
 		require.Nil(t, info)
 	}
@@ -169,7 +208,12 @@ func TestVerifiedWeChatLogin(t *testing.T) {
 
 	profile.Status = sharedVO.BinaryStatusTrue
 	for _, telephone := range []string{"", phone.Value()} {
-		info, err := svc.loginWithWeChatIdentity(ctx, openID.Value(), "verified-union-id", telephone)
+		info, err := svc.loginWithWeChatIdentity(
+			ctx,
+			openID.Value(),
+			"verified-union-id",
+			telephone,
+		)
 		require.NoError(t, err)
 		require.True(t, info.Registered)
 		require.Equal(t, profile.ID, info.UserId)
@@ -211,12 +255,21 @@ func TestVerifiedWeChatLogin(t *testing.T) {
 func TestUserTokenChecksCurrentStatus(t *testing.T) {
 	configureTokens(t)
 	user := &userModel.User{ID: uuid.New()}
-	repo := &loginUsers{profile: user, enabled: true}
+	repo := &loginUsers{
+		profile: user,
+		enabled: true,
+	}
 	svc := NewPassportApplicationService(repo, nil, nil, nil, nil)
-	data := map[string]any{"user_id": user.ID.String(), "platform_type": valueobject.PlatformWxMinioProgram.String()}
+	data := map[string]any{
+		"user_id":       user.ID.String(),
+		"platform_type": valueobject.PlatformWxMinioProgram.String(),
+	}
 	tokens, err := token.GenerateToken("user", data, nil)
 	require.NoError(t, err)
-	cmd := &command.VerifyTokenCommand{UserType: "user", Token: tokens.Token.(string)}
+	cmd := &command.VerifyTokenCommand{
+		UserType: "user",
+		Token:    tokens.Token.(string),
+	}
 	identity, err := svc.VerifyToken(t.Context(), cmd)
 	require.NoError(t, err)
 	require.Equal(t, data, identity)
@@ -236,16 +289,40 @@ func TestInvalidTokenClaimsAreRejected(t *testing.T) {
 		userType string
 		data     map[string]any
 	}{
-		{"ams", nil},
-		{"ams", map[string]any{"admin_id": 0}},
-		{"ams", map[string]any{"admin_id": 1, "is_refresh_token": nil}},
-		{"ams", map[string]any{"admin_id": 1, "is_refresh_token": "false"}},
-		{"user", map[string]any{"platform_type": valueobject.PlatformWxMinioProgram.String(), "user_id": uuid.Nil.String()}},
-		{"user", map[string]any{"user_id": uuid.NewString()}},
+		{
+			"ams",
+			nil,
+		},
+		{
+			"ams",
+			map[string]any{"admin_id": 0},
+		},
+		{
+			"ams",
+			map[string]any{"admin_id": 1, "is_refresh_token": nil},
+		},
+		{
+			"ams",
+			map[string]any{"admin_id": 1, "is_refresh_token": "false"},
+		},
+		{
+			"user",
+			map[string]any{
+				"platform_type": valueobject.PlatformWxMinioProgram.String(),
+				"user_id":       uuid.Nil.String(),
+			},
+		},
+		{
+			"user",
+			map[string]any{"user_id": uuid.NewString()},
+		},
 	} {
 		tokens, err := token.GenerateToken(tc.userType, tc.data, nil)
 		require.NoError(t, err)
-		_, err = svc.VerifyToken(t.Context(), &command.VerifyTokenCommand{UserType: tc.userType, Token: tokens.Token.(string)})
+		_, err = svc.VerifyToken(t.Context(), &command.VerifyTokenCommand{
+			UserType: tc.userType,
+			Token:    tokens.Token.(string),
+		})
 		require.ErrorIs(t, err, passportErrors.ErrTokenInvalid)
 		_, err = svc.RefreshToken(t.Context(), tokens.RefreshToken.(string))
 		require.ErrorIs(t, err, passportErrors.ErrTokenInvalid)
@@ -255,11 +332,24 @@ func TestInvalidTokenClaimsAreRejected(t *testing.T) {
 func TestHandshakeVerifierUsesAccountStatus(t *testing.T) {
 	configureTokens(t)
 	user := &userModel.User{ID: uuid.New()}
-	repo := &loginUsers{profile: user, enabled: true}
+	repo := &loginUsers{
+		profile: user,
+		enabled: true,
+	}
 	verifier := NewTokenVerifier(repo, nil)
-	tokens, err := token.GenerateToken("user", map[string]any{"user_id": user.ID.String(), "platform_type": valueobject.PlatformWxMinioProgram.String()}, nil)
+	tokens, err := token.GenerateToken(
+		"user",
+		map[string]any{
+			"user_id":       user.ID.String(),
+			"platform_type": valueobject.PlatformWxMinioProgram.String(),
+		},
+		nil,
+	)
 	require.NoError(t, err)
-	cmd := &command.VerifyTokenCommand{UserType: "user", Token: tokens.Token.(string)}
+	cmd := &command.VerifyTokenCommand{
+		UserType: "user",
+		Token:    tokens.Token.(string),
+	}
 	identity, err := verifier.VerifyToken(t.Context(), cmd)
 	require.NoError(t, err)
 	require.Equal(t, user.ID.String(), identity["user_id"])
@@ -277,6 +367,7 @@ func (w *verifiedWeChat) IDsByCode(_ context.Context, code string) (string, stri
 	w.code = code
 	return "verified-open-id", "verified-union-id", nil
 }
+
 func (w *verifiedWeChat) PhoneNumber(_ context.Context, code, openID string) (string, error) {
 	w.phoneCode, w.phoneOpenID = code, openID
 	return w.phone, nil
@@ -286,8 +377,19 @@ func TestLoginUsesVerifiedPhoneAndIdentity(t *testing.T) {
 	configureTokens(t)
 	users := &loginUsers{}
 	wx := &verifiedWeChat{}
-	svc := NewPassportApplicationService(users, userService.NewUserDomainService(users), nil, loginAvatar{}, wx)
-	cmd := &command.LoginCommand{UserType: "user", GrantType: "wx_telephone", WxCode: "login-code", Code: "phone-code"}
+	svc := NewPassportApplicationService(
+		users,
+		userService.NewUserDomainService(users),
+		nil,
+		loginAvatar{},
+		wx,
+	)
+	cmd := &command.LoginCommand{
+		UserType:  "user",
+		GrantType: "wx_telephone",
+		WxCode:    "login-code",
+		Code:      "phone-code",
+	}
 
 	_, err := svc.Login(t.Context(), cmd)
 	require.ErrorIs(t, err, userErrors.ErrUserWxTelephoneParsingFailed)
@@ -300,6 +402,10 @@ func TestLoginUsesVerifiedPhoneAndIdentity(t *testing.T) {
 	require.Equal(t, "phone-code", wx.phoneCode)
 	require.Equal(t, "verified-open-id", wx.phoneOpenID)
 	require.Equal(t, wx.phone, users.created.Telephone.Value())
-	require.Equal(t, "verified-open-id", users.created.WxMiniProgramOpenID.Value())
+	require.Equal(
+		t,
+		"verified-open-id",
+		users.created.WxMiniProgramOpenID.Value(),
+	)
 	require.Equal(t, "verified-union-id", users.created.WxUnionID.Value())
 }

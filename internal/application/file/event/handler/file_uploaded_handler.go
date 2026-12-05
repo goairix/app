@@ -28,19 +28,25 @@ func (h *FileUploadedHandler) Handle(ctx context.Context, event any) error {
 	payload := domainEvent.Payload()
 
 	// 记录事件信息
-	logger.Info(ctx, "处理文件上传事件",
+	logger.Info(
+		ctx,
+		"处理文件上传事件",
 		logger.AddField("事件类型", domainEvent.EventType()),
 		logger.AddField("发生时间", domainEvent.OccurredAt()),
 	)
 
 	// 记录领域聚合根信息
-	logger.Info(ctx, "领域事件信息",
+	logger.Info(
+		ctx,
+		"领域事件信息",
 		logger.AddField("聚合根ID", domainEvent.AggregateID()),
 		logger.AddField("聚合根名称", domainEvent.AggregateName()),
 	)
 
 	// 记录文件上传信息
-	logger.Info(ctx, "文件已上传",
+	logger.Info(
+		ctx,
+		"文件已上传",
 		logger.AddField("文件ID", payload.FileID.String()),
 		logger.AddField("文件名称", payload.FileName),
 		logger.AddField("文件路径", payload.FilePath),

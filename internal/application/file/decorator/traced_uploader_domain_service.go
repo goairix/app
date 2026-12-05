@@ -21,31 +21,51 @@ func NewTracedUploaderDomainService(inner fileDomainSvc.UploaderDomainService) f
 	}
 }
 
-func (t *TracedUploaderDomainService) UploadFile(ctx context.Context, file *multipart.FileHeader) (*fileModel.File, error) {
+func (t *TracedUploaderDomainService) UploadFile(
+	ctx context.Context,
+	file *multipart.FileHeader,
+) (*fileModel.File, error) {
 	spanCtx, span := trace.Tracer().Start(ctx, t.baseSpan+".UploadFile")
 	defer span.End()
 	return t.inner.UploadFile(spanCtx, file)
 }
 
-func (t *TracedUploaderDomainService) InitMultipartUpload(ctx context.Context, filename string, fileSize int64) (string, string, error) {
+func (t *TracedUploaderDomainService) InitMultipartUpload(
+	ctx context.Context,
+	filename string,
+	fileSize int64,
+) (string, string, error) {
 	spanCtx, span := trace.Tracer().Start(ctx, t.baseSpan+".InitMultipartUpload")
 	defer span.End()
 	return t.inner.InitMultipartUpload(spanCtx, filename, fileSize)
 }
 
-func (t *TracedUploaderDomainService) UploadPart(ctx context.Context, path, uploadId string, partNumber int, file *multipart.FileHeader) (*fileModel.Part, error) {
+func (t *TracedUploaderDomainService) UploadPart(
+	ctx context.Context,
+	path string,
+	uploadId string,
+	partNumber int,
+	file *multipart.FileHeader,
+) (*fileModel.Part, error) {
 	spanCtx, span := trace.Tracer().Start(ctx, t.baseSpan+".UploadPart")
 	defer span.End()
 	return t.inner.UploadPart(spanCtx, path, uploadId, partNumber, file)
 }
 
-func (t *TracedUploaderDomainService) CompleteMultipartUpload(ctx context.Context, mu *fileModel.MultipartUpload, parts []fileModel.Part) (*fileModel.File, error) {
+func (t *TracedUploaderDomainService) CompleteMultipartUpload(
+	ctx context.Context,
+	mu *fileModel.MultipartUpload,
+	parts []fileModel.Part,
+) (*fileModel.File, error) {
 	spanCtx, span := trace.Tracer().Start(ctx, t.baseSpan+".CompleteMultipartUpload")
 	defer span.End()
 	return t.inner.CompleteMultipartUpload(spanCtx, mu, parts)
 }
 
-func (t *TracedUploaderDomainService) MultipartUploadStatus(ctx context.Context, mu *fileModel.MultipartUpload) ([]fileModel.Part, string, error) {
+func (t *TracedUploaderDomainService) MultipartUploadStatus(
+	ctx context.Context,
+	mu *fileModel.MultipartUpload,
+) ([]fileModel.Part, string, error) {
 	spanCtx, span := trace.Tracer().Start(ctx, t.baseSpan+".MultipartUploadStatus")
 	defer span.End()
 	return t.inner.MultipartUploadStatus(spanCtx, mu)

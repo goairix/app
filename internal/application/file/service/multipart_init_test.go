@@ -53,7 +53,14 @@ func TestInterruptedMultipartInitAttemptsBoundedCleanup(t *testing.T) {
 		require.Equal(t, "upload-id", id)
 		return storageErr
 	}}
-	app := service.NewUploaderApplicationService(init, nil, nil, nil, init, storage)
+	app := service.NewUploaderApplicationService(
+		init,
+		nil,
+		nil,
+		nil,
+		init,
+		storage,
+	)
 	_, err := app.InitMultipartUpload(ctx, "file.txt", 1)
 	require.ErrorIs(t, err, context.Canceled)
 	require.ErrorIs(t, err, storageErr)

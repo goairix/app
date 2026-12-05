@@ -30,7 +30,10 @@ type TokenVerifier struct {
 
 // NewTokenVerifier assembles the shared verification rules for HTTP and WebSocket callers.
 func NewTokenVerifier(users AccountStatusReader, admins permissionRepository.AdminRepository) *TokenVerifier {
-	return &TokenVerifier{users: users, adminRepository: admins}
+	return &TokenVerifier{
+		users:           users,
+		adminRepository: admins,
+	}
 }
 
 // VerifyToken checks the business token and returns its authenticated identity.
@@ -46,7 +49,12 @@ func (svc *TokenVerifier) VerifyToken(ctx context.Context, cmd *command.VerifyTo
 }
 
 // verifiedIdentity 同时校验令牌用途、身份和当前账号状态，供业务鉴权与刷新复用。
-func (svc *TokenVerifier) verifiedIdentity(ctx context.Context, raw, expectedUserType string, refresh bool) (string, map[string]any, error) {
+func (svc *TokenVerifier) verifiedIdentity(
+	ctx context.Context,
+	raw string,
+	expectedUserType string,
+	refresh bool,
+) (string, map[string]any, error) {
 	claims, err := token.VerifyToken(raw)
 	if err != nil {
 		return "", nil, passportErrors.ErrTokenInvalid.WrapNew(err)
@@ -74,7 +82,8 @@ func (svc *TokenVerifier) verifiedIdentity(ctx context.Context, raw, expectedUse
 			return "", nil, passportErrors.ErrTokenInvalid
 		}
 		platform, _ := claims["platform_type"].(string)
-		if platform != valueobject.PlatformWxMinioProgram.String() && platform != valueobject.PlatformWxOfficial.String() {
+		if platform != valueobject.PlatformWxMinioProgram.String() &&
+			platform != valueobject.PlatformWxOfficial.String() {
 			return "", nil, passportErrors.ErrTokenInvalid
 		}
 		if err := svc.requireEnabledUser(ctx, uid); err != nil {

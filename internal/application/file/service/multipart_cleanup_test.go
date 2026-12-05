@@ -11,20 +11,19 @@ import (
 	"testing"
 	"time"
 
-	domainService "github.com/goairix/app/internal/domain/file/service"
-	appredis "github.com/goairix/app/internal/infrastructure/pkg/redis"
 	sdkredis "github.com/redis/go-redis/v9"
-
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
 	"github.com/goairix/app/internal/application/file/service"
 	"github.com/goairix/app/internal/domain/file/model"
+	domainService "github.com/goairix/app/internal/domain/file/service"
 	fileadapter "github.com/goairix/app/internal/infrastructure/adapter/file"
 	"github.com/goairix/app/internal/infrastructure/config"
 	filerepo "github.com/goairix/app/internal/infrastructure/persistence/repository/file"
 	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
+	appredis "github.com/goairix/app/internal/infrastructure/pkg/redis"
 	"github.com/goairix/app/internal/infrastructure/pkg/storage"
 )
 
@@ -68,29 +67,74 @@ func testExpiredMultipartCleanup(t *testing.T, state string) {
 	tx := transactions.NewGormTransactionManager(db)
 	repo := filerepo.NewUploaderRepository(tx)
 	files := fileadapter.NewFileStorageAdapter(disk)
-	domain := domainService.NewUploaderDomainService(nil, files, fileadapter.NewFilePolicyAdapter())
-	app := service.NewUploaderApplicationService(domain, nil, tx, nil, repo, files)
+	domain := domainService.NewUploaderDomainService(
+		nil,
+		files,
+		fileadapter.NewFilePolicyAdapter(),
+	)
+	app := service.NewUploaderApplicationService(
+		domain,
+		nil,
+		tx,
+		nil,
+		repo,
+		files,
+	)
 	ctx := t.Context()
 	create := func() (string, string) {
 		id, err := files.InitMultipartUpload(ctx, "doc", "text/plain")
 		require.NoError(t, err)
-		require.NoError(t, repo.CreateMultipartUpload(ctx, model.NewMultipartUpload("doc", "doc", 4, "text/plain", "txt", id)))
-		part, err := files.UploadPart(ctx, "doc", id, 1, strings.NewReader("data"))
+		upload := model.NewMultipartUpload(
+			"doc",
+			"doc",
+			4,
+			"text/plain",
+			"txt",
+			id,
+		)
+		require.NoError(t, repo.CreateMultipartUpload(ctx, upload))
+		part, err := files.UploadPart(
+			ctx,
+			"doc",
+			id,
+			1,
+			strings.NewReader("data"),
+		)
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = os.RemoveAll(part); _ = files.AbortMultipartUpload(context.Background(), "doc", id) })
+		t.Cleanup(func() {
+			_ = os.RemoveAll(part)
+			_ = files.AbortMultipartUpload(context.Background(), "doc", id)
+		})
 		return id, part
 	}
 	expired, part := create()
 	active, activePart := create()
 	legacy, legacyPart := create()
-	require.NoError(t, db.Exec("UPDATE files_multipart_uploads SET expires_at=? WHERE upload_id=?", time.Now().Add(-time.Hour), expired).Error)
-	require.NoError(t, db.Exec("UPDATE files_multipart_uploads SET expires_at=NULL WHERE upload_id=?", legacy).Error)
+	require.NoError(
+		t,
+		db.Exec(
+			"UPDATE files_multipart_uploads SET expires_at=? WHERE upload_id=?",
+			time.Now().Add(-time.Hour),
+			expired,
+		).Error,
+	)
+	require.NoError(
+		t,
+		db.Exec("UPDATE files_multipart_uploads SET expires_at=NULL WHERE upload_id=?", legacy).Error,
+	)
 	// A request arriving after expiry cannot resurrect a failed or partially cleaned upload.
 	_, err = app.MultipartUploadStatus(ctx, expired)
 	require.Error(t, err)
 	// Both reading progress and replacing a part renew a live session.
 	for _, write := range []bool{false, true} {
-		require.NoError(t, db.Exec("UPDATE files_multipart_uploads SET expires_at=? WHERE upload_id=?", time.Now().Add(time.Minute), active).Error)
+		require.NoError(
+			t,
+			db.Exec(
+				"UPDATE files_multipart_uploads SET expires_at=? WHERE upload_id=?",
+				time.Now().Add(time.Minute),
+				active,
+			).Error,
+		)
 		if write {
 			var body bytes.Buffer
 			w := multipart.NewWriter(&body)
@@ -102,7 +146,13 @@ func testExpiredMultipartCleanup(t *testing.T, state string) {
 			req := httptest.NewRequest("POST", "/", &body)
 			req.Header.Set("Content-Type", w.FormDataContentType())
 			require.NoError(t, req.ParseMultipartForm(1024))
-			_, err = app.UploadPart(ctx, "doc", active, 1, req.MultipartForm.File["file"][0])
+			_, err = app.UploadPart(
+				ctx,
+				"doc",
+				active,
+				1,
+				req.MultipartForm.File["file"][0],
+			)
 			require.NoError(t, err)
 			got, err := os.ReadFile(activePart)
 			require.NoError(t, err)
@@ -113,8 +163,19 @@ func testExpiredMultipartCleanup(t *testing.T, state string) {
 			require.Len(t, status.Parts, 1)
 		}
 		var expires time.Time
-		require.NoError(t, db.Raw("SELECT expires_at FROM files_multipart_uploads WHERE upload_id=?", active).Scan(&expires).Error)
-		require.WithinDuration(t, time.Now().Add(24*time.Hour), expires, time.Minute)
+		require.NoError(
+			t,
+			db.Raw(
+				"SELECT expires_at FROM files_multipart_uploads WHERE upload_id=?",
+				active,
+			).Scan(&expires).Error,
+		)
+		require.WithinDuration(
+			t,
+			time.Now().Add(24*time.Hour),
+			expires,
+			time.Minute,
+		)
 	}
 	require.NoError(t, os.Remove(part))
 	require.NoError(t, os.Mkdir(part, 0700))
@@ -131,7 +192,12 @@ func testExpiredMultipartCleanup(t *testing.T, state string) {
 		require.EqualValues(t, 0, client.Exists(ctx, "fs:multipart:"+expired).Val())
 		require.EqualValues(t, 1, client.Exists(ctx, "fs:multipart:"+active).Val())
 	}
-	require.NoError(t, db.Table("files_multipart_uploads").Where("upload_id IN ? AND expires_at > ?", []string{active, legacy}, time.Now()).Count(&count).Error)
+	require.NoError(
+		t,
+		db.Table("files_multipart_uploads").
+			Where("upload_id IN ? AND expires_at > ?", []string{active, legacy}, time.Now()).
+			Count(&count).Error,
+	)
 	require.EqualValues(t, 2, count)
 	require.NoError(t, db.Table("files_multipart_uploads").Where("upload_id=?", expired).Count(&count).Error)
 	require.Zero(t, count)
