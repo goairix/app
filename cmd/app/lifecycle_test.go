@@ -26,7 +26,10 @@ func TestListenerRegistrationLifecycle(t *testing.T) {
 				if phase == "before-ready" {
 					return exit
 				}
-				go func() { <-stop; _ = l.Close() }()
+				go func() {
+					<-stop
+					_ = l.Close()
+				}()
 				c, e := l.Accept()
 				if e == nil {
 					_ = c.Close()
@@ -67,7 +70,11 @@ func TestShutdownDrainsInflightAfterWithdrawal(t *testing.T) {
 	for _, outage := range []bool{false, true} {
 		t.Run(fmt.Sprintf("etcd_offline_%t", outage), func(t *testing.T) {
 			entered, finish := make(chan struct{}), make(chan struct{})
-			httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { close(entered); <-finish; w.WriteHeader(http.StatusOK) }))
+			httpServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				close(entered)
+				<-finish
+				w.WriteHeader(http.StatusOK)
+			}))
 			defer httpServer.Close()
 			reply := make(chan error, 1)
 			go func() {
@@ -117,4 +124,5 @@ type drainingEndpoint struct {
 }
 
 func (d drainingEndpoint) Stop(ctx context.Context) error { return d.stop(ctx) }
-func (d drainingEndpoint) Name() string                   { return "HTTP" }
+
+func (d drainingEndpoint) Name() string { return "HTTP" }

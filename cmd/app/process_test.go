@@ -38,7 +38,10 @@ func TestOptionalAppProcess(t *testing.T) {
 			dir := t.TempDir()
 			require.NoError(t, os.Mkdir(filepath.Join(dir, "configs"), 0700))
 			settings := fmt.Sprintf(processConfig, probe, probe.Port)
-			require.NoError(t, os.WriteFile(filepath.Join(dir, "configs", "config.yaml"), []byte(settings), 0600))
+			require.NoError(
+				t,
+				os.WriteFile(filepath.Join(dir, "configs", "config.yaml"), []byte(settings), 0600),
+			)
 			env := processEnvironment(t, scenario, port)
 			executable, err := os.Executable()
 			require.NoError(t, err)
@@ -54,8 +57,14 @@ func TestOptionalAppProcess(t *testing.T) {
 			require.NoError(t, logFile.Close())
 			done := make(chan struct{})
 			var exitErr error
-			go func() { exitErr = cmd.Wait(); close(done) }()
-			t.Cleanup(func() { cancel(); <-done })
+			go func() {
+				exitErr = cmd.Wait()
+				close(done)
+			}()
+			t.Cleanup(func() {
+				cancel()
+				<-done
+			})
 			readOutput := func() string {
 				data, err := os.ReadFile(output)
 				require.NoError(t, err)
@@ -141,10 +150,22 @@ func processEnvironment(t *testing.T, scenario, port string) []string {
 		require.NoError(t, err)
 		host, redisPort, err := net.SplitHostPort(redisAddr)
 		require.NoError(t, err)
-		env = append(env, "SERVER_HTTP_ENABLED=true", "MQ_ENABLED=true", "MQ_DRIVER=memory",
-			"DATABASE_ENABLED=true", "MAIN_DB_HOST="+pg.Host, "MAIN_DB_PORT="+strconv.Itoa(int(pg.Port)),
-			"MAIN_DB_USERNAME="+pg.User, "MAIN_DB_PASSWORD="+pg.Password, "MAIN_DB_DATABASE="+pg.Database,
-			"REDIS_ENABLED=true", "CACHE_REDIS_HOST="+host, "CACHE_REDIS_PORT="+redisPort, "STORAGE_ENABLED=true")
+		env = append(
+			env,
+			"SERVER_HTTP_ENABLED=true",
+			"MQ_ENABLED=true",
+			"MQ_DRIVER=memory",
+			"DATABASE_ENABLED=true",
+			"MAIN_DB_HOST="+pg.Host,
+			"MAIN_DB_PORT="+strconv.Itoa(int(pg.Port)),
+			"MAIN_DB_USERNAME="+pg.User,
+			"MAIN_DB_PASSWORD="+pg.Password,
+			"MAIN_DB_DATABASE="+pg.Database,
+			"REDIS_ENABLED=true",
+			"CACHE_REDIS_HOST="+host,
+			"CACHE_REDIS_PORT="+redisPort,
+			"STORAGE_ENABLED=true",
+		)
 	}
 	return env
 }
@@ -166,7 +187,11 @@ func appProcessReady(scenario, dir, address string) bool {
 	default:
 		client := &http.Client{Timeout: time.Second}
 		// An invalid login reaches the real Passport route without requiring a database row.
-		resp, err := client.Post("http://"+address+"/v1/passport/login", "application/json", strings.NewReader("{}"))
+		resp, err := client.Post(
+			"http://"+address+"/v1/passport/login",
+			"application/json",
+			strings.NewReader("{}"),
+		)
 		if err != nil {
 			return false
 		}

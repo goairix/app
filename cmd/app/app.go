@@ -36,7 +36,16 @@ func run(ctx context.Context) (err error) {
 		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
 			err = nil
 		}
-		err = errors.Join(err, shutdown(total, started, pubs.Withdraw, app.CloseResources, app.ShutdownMonitor))
+		err = errors.Join(
+			err,
+			shutdown(
+				total,
+				started,
+				pubs.Withdraw,
+				app.CloseResources,
+				app.ShutdownMonitor,
+			),
+		)
 	}()
 	pubs, err = provider.NewPublications(runCtx, app.Config)
 	if err != nil {
@@ -55,18 +64,34 @@ func run(ctx context.Context) (err error) {
 		started = append(started, svc)
 		switch svc {
 		case app.HTTPServer:
-			err = publishWhenReady(runCtx, stop, svc.Name(), app.HTTPServer.Serving(), func(ctx context.Context) error {
-				return pubs.PublishHTTP(ctx, svc.Addr())
-			})
+			err = publishWhenReady(
+				runCtx,
+				stop,
+				svc.Name(),
+				app.HTTPServer.Serving(),
+				func(ctx context.Context) error {
+					return pubs.PublishHTTP(ctx, svc.Addr())
+				},
+			)
 		case app.GRPCServer:
-			err = publishWhenReady(runCtx, stop, svc.Name(), app.GRPCServer.Serving(), func(ctx context.Context) error {
-				return pubs.PublishGRPC(ctx, svc.Addr(), app.GRPCServer.Services(), nil)
-			})
+			err = publishWhenReady(
+				runCtx,
+				stop,
+				svc.Name(),
+				app.GRPCServer.Serving(),
+				func(ctx context.Context) error {
+					return pubs.PublishGRPC(ctx, svc.Addr(), app.GRPCServer.Services(), nil)
+				},
+			)
 		}
 		if err != nil {
 			return err
 		}
-		logger.Info(runCtx, svc.Name()+" 服务已启动", logger.AddField("addr", svc.Addr()))
+		logger.Info(
+			runCtx,
+			svc.Name()+" 服务已启动",
+			logger.AddField("addr", svc.Addr()),
+		)
 	}
 	<-runCtx.Done()
 	if ctx.Err() != nil {
@@ -78,7 +103,13 @@ func run(ctx context.Context) (err error) {
 
 // shutdown withdraws endpoints before draining requests, and gives telemetry the
 // remainder of the same deadline. Short budgets still leave time for each phase.
-func shutdown(total context.Context, started []server.Server, withdraw, closeResources, flush func(context.Context) error) error {
+func shutdown(
+	total context.Context,
+	started []server.Server,
+	withdraw func(context.Context) error,
+	closeResources func(context.Context) error,
+	flush func(context.Context) error,
+) error {
 	deadline, _ := total.Deadline()
 	withdrawCtx, cancel := context.WithTimeout(total, min(5*time.Second, time.Until(deadline)/4))
 	withdrawErr := withdraw(withdrawCtx)

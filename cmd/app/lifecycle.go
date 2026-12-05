@@ -9,7 +9,13 @@ import (
 )
 
 // publishWhenReady keeps observing Serve while publication and later startup steps run.
-func publishWhenReady(ctx context.Context, cancel context.CancelCauseFunc, name string, process *server.Serving, publish func(context.Context) error) error {
+func publishWhenReady(
+	ctx context.Context,
+	cancel context.CancelCauseFunc,
+	name string,
+	process *server.Serving,
+	publish func(context.Context) error,
+) error {
 	stopped := func() error {
 		err := process.Err()
 		if err == nil {
