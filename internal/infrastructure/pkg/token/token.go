@@ -2,7 +2,6 @@ package token
 
 import (
 	"encoding/json"
-	"fmt"
 	"log"
 	"time"
 
@@ -10,7 +9,6 @@ import (
 	"github.com/pkg/errors"
 
 	"github.com/goairix/app/internal/infrastructure/config"
-	"github.com/goairix/app/internal/infrastructure/pkg/helper"
 )
 
 const JwtAuthIdentifier = "dysodeng.com/dysodeng/app/auth"
@@ -93,7 +91,10 @@ func GenerateToken(userType string, data map[string]any, attach map[string]any) 
 	}
 
 	// token
-	tokenSecret := helper.StringToBytes(config.Current().Security.JWT.Secret)
+	tokenSecret, err := signingKey()
+	if err != nil {
+		return Token{}, err
+	}
 	token, err := tokenMethod.SignedString(tokenSecret)
 	if err != nil {
 		return Token{}, errors.New("TOKEN生成错误")
@@ -122,15 +123,13 @@ func GenerateToken(userType string, data map[string]any, attach map[string]any) 
 
 // VerifyToken 验证用户token
 func VerifyToken(token string) (map[string]any, error) {
-	jwtToken, err := jwt.Parse(token, func(jwtToken *jwt.Token) (any, error) {
-		// Don't forget to validate the alg is what you expect:
-		if _, ok := jwtToken.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", jwtToken.Header["alg"])
-		}
-
-		// hmacSampleSecret is a []byte containing your secret, e.g. []byte("my_secret_key")
-		return []byte(config.Current().Security.JWT.Secret), nil
-	})
+	key, err := signingKey()
+	if err != nil {
+		return nil, err
+	}
+	jwtToken, err := jwt.Parse(token, func(_ *jwt.Token) (any, error) {
+		return key, nil
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithJSONNumber(), jwt.WithExpirationRequired())
 	if err != nil {
 		log.Printf("%+v", err)
 		errMsg := "token错误"
@@ -154,4 +153,13 @@ func VerifyToken(token string) (map[string]any, error) {
 	}
 
 	return claims, nil
+}
+
+// signingKey 获取当前配置快照中的密钥，配置缺失时禁止签发和验证。
+func signingKey() ([]byte, error) {
+	cfg := config.Current()
+	if cfg == nil || cfg.Security.JWT.Secret == "" {
+		return nil, errors.New("JWT密钥未配置")
+	}
+	return []byte(cfg.Security.JWT.Secret), nil
 }

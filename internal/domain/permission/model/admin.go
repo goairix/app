@@ -1,6 +1,9 @@
 package model
 
-import sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
+import (
+	"github.com/goairix/app/internal/domain/permission/errors"
+	sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
+)
 
 type Admin struct {
 	ID           uint64
@@ -30,4 +33,12 @@ func NewAdmin(
 		IsSuper:      sharedVO.BinaryStatusFalse,
 		Status:       status,
 	}, nil
+}
+
+// RequireEnabled 校验管理员当前是否可以登录或使用令牌。
+func (a *Admin) RequireEnabled() error {
+	if !a.Status.Bool() {
+		return errors.ErrAdminDisabled
+	}
+	return nil
 }

@@ -12,7 +12,6 @@ type LoginCommand struct {
 	GrantType    string
 	WxCode       string
 	Code         string
-	OpenId       string
 }
 
 type VerifyTokenCommand struct {

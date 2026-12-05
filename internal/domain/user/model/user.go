@@ -6,6 +6,7 @@ import (
 	"github.com/google/uuid"
 
 	sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
+	"github.com/goairix/app/internal/domain/user/errors"
 	"github.com/goairix/app/internal/domain/user/valueobject"
 )
 
@@ -59,4 +60,17 @@ func (u *User) Validate() error {
 		return err
 	}
 	return nil
+}
+
+// WeChatBindingForLogin 校验小程序身份并构造本次授权的绑定更新，空 UnionID 表示跳过该字段。
+func (u User) WeChatBindingForLogin(openID, unionID string) (*User, error) {
+	if openID == "" || u.WxMiniProgramOpenID.Value() != openID {
+		return nil, errors.ErrUserTelephoneBound
+	}
+	id, err := valueobject.NewWxUnionID(unionID)
+	if err != nil {
+		return nil, err
+	}
+	u.WxUnionID = id
+	return &u, nil
 }

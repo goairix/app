@@ -2,6 +2,8 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	"strconv"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,7 +21,6 @@ import (
 	userRepository "github.com/goairix/app/internal/domain/user/repository"
 	"github.com/goairix/app/internal/domain/user/service"
 	userVO "github.com/goairix/app/internal/domain/user/valueobject"
-	"github.com/goairix/app/internal/infrastructure/pkg/helper"
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
 	"github.com/goairix/app/internal/infrastructure/pkg/redis"
 	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
@@ -65,6 +66,10 @@ func NewPassportApplicationService(
 func (svc *passportApplicationService) Login(ctx context.Context, cmd *command.LoginCommand) (*response.LoginResponse, error) {
 	spanCtx, span := trace.Tracer().Start(ctx, svc.baseTraceSpanName+".Login")
 	defer span.End()
+
+	if cmd == nil {
+		return nil, passportErrors.ErrLoginFailed
+	}
 
 	var data map[string]any
 	var attach map[string]any
@@ -132,53 +137,12 @@ func (svc *passportApplicationService) RefreshToken(ctx context.Context, refresh
 	spanCtx, span := trace.Tracer().Start(ctx, svc.baseTraceSpanName+".RefreshToken")
 	defer span.End()
 
-	claims, err := token.VerifyToken(refreshToken)
+	userType, data, err := svc.verifiedIdentity(spanCtx, refreshToken, "", true)
 	if err != nil {
-		trace.Error(err, span)
-		return nil, passportErrors.ErrTokenInvalid.Wrap(err)
+		return nil, err
 	}
 
-	if claims["is_refresh_token"] == false {
-		return nil, passportErrors.ErrBizTokenCannotUsedForRefreshToken
-	}
-
-	var data map[string]any
-	var attach map[string]any
-
-	userType := claims["user_type"].(string)
-	switch userType {
-	case "user": // 用户
-		platformType := claims["platform_type"].(string)
-		userId := helper.IfaceConvertString(claims["user_id"])
-		if userId == "" {
-			return nil, userErrors.ErrUserInvalidInfo
-		}
-		uid, err := uuid.Parse(userId)
-		if err != nil {
-			logger.Error(spanCtx, userErrors.ErrUserInvalidInfo.Message, logger.ErrorField(err))
-			return nil, userErrors.ErrUserInvalidInfo.Wrap(err)
-		}
-
-		user, err := svc.userDomainService.UserInfo(spanCtx, uid)
-		if err != nil {
-			return nil, err
-		}
-		if !user.Status.Bool() {
-			return nil, userErrors.ErrUserDisabled
-		}
-
-		data = map[string]any{
-			"platform_type": platformType,
-			"user_id":       userId,
-		}
-
-	case "ams": // 管理员
-
-	default:
-		return nil, passportErrors.ErrLoginUserTypeInvalid
-	}
-
-	tokenClaims, err := token.GenerateToken(userType, data, attach)
+	tokenClaims, err := token.GenerateToken(userType, data, nil)
 	if err != nil {
 		logger.Error(spanCtx, "token生成失败", logger.ErrorField(err))
 		return nil, err
@@ -198,165 +162,163 @@ func (svc *passportApplicationService) VerifyToken(ctx context.Context, cmd *com
 	spanCtx, span := trace.Tracer().Start(ctx, svc.baseTraceSpanName+".VerifyToken")
 	defer span.End()
 
-	claims, err := token.VerifyToken(cmd.Token)
+	if cmd == nil {
+		return nil, passportErrors.ErrTokenInvalid
+	}
+	_, identity, err := svc.verifiedIdentity(spanCtx, cmd.Token, cmd.UserType, false)
+	return identity, err
+}
+
+// verifiedIdentity 同时校验令牌用途、身份和当前账号状态，供业务鉴权与刷新复用。
+func (svc *passportApplicationService) verifiedIdentity(ctx context.Context, raw, expectedUserType string, refresh bool) (string, map[string]any, error) {
+	claims, err := token.VerifyToken(raw)
 	if err != nil {
-		trace.Error(err, span)
-		return nil, passportErrors.ErrTokenInvalid.Wrap(err)
+		return "", nil, passportErrors.ErrTokenInvalid.WrapNew(err)
+	}
+	purpose, ok := claims["is_refresh_token"].(bool)
+	if !ok {
+		return "", nil, passportErrors.ErrTokenInvalid
+	}
+	if purpose != refresh {
+		if refresh {
+			return "", nil, passportErrors.ErrBizTokenCannotUsedForRefreshToken
+		}
+		return "", nil, passportErrors.ErrRefreshTokenCannotUsedForBizToken
 	}
 
-	if claims["is_refresh_token"] == true {
-		return nil, passportErrors.ErrRefreshTokenCannotUsedForBizToken
+	userType, _ := claims["user_type"].(string)
+	if !refresh && userType != expectedUserType {
+		return "", nil, sharedErrors.ErrCommonUnauthorized
 	}
-
-	var data map[string]any
-
-	userType := claims["user_type"].(string)
-	if userType != cmd.UserType {
-		return nil, sharedErrors.ErrCommonUnauthorized
-	}
-
 	switch userType {
 	case "user":
-		platformType := claims["platform_type"].(string)
-		userId := helper.IfaceConvertString(claims["user_id"])
-		if userId == "" {
-			return nil, userErrors.ErrUserInvalidInfo
+		id, _ := claims["user_id"].(string)
+		uid, err := uuid.Parse(id)
+		if err != nil || uid == uuid.Nil {
+			return "", nil, passportErrors.ErrTokenInvalid
 		}
-		uid, err := uuid.Parse(userId)
-		if err != nil {
-			return nil, userErrors.ErrUserInvalidInfo
+		platform, _ := claims["platform_type"].(string)
+		if platform != valueobject.PlatformWxMinioProgram.String() && platform != valueobject.PlatformWxOfficial.String() {
+			return "", nil, passportErrors.ErrTokenInvalid
 		}
-
-		user, err := svc.userDomainService.UserInfo(spanCtx, uid)
-		if err != nil {
-			return nil, err
+		if err := svc.requireEnabledUser(ctx, uid); err != nil {
+			return "", nil, err
 		}
-		if !user.Status.Bool() {
-			return nil, userErrors.ErrUserDisabled
-		}
-
-		data = map[string]any{
-			"platform_type": platformType,
-			"user_id":       userId,
-		}
-
+		return userType, map[string]any{"user_id": uid.String(), "platform_type": platform}, nil
 	case "ams":
-
+		// 已签发的 JWT 以 JSON 数字保存 uint64，必须在转换为浮点数前读取原文。
+		number, _ := claims["admin_id"].(json.Number)
+		id, err := strconv.ParseUint(number.String(), 10, 64)
+		if err != nil || id == 0 {
+			return "", nil, passportErrors.ErrTokenInvalid
+		}
+		admin, err := svc.adminRepository.FindById(ctx, id)
+		if err != nil {
+			return "", nil, passportErrors.ErrAdminUsernameQueryFailed.WrapNew(err)
+		}
+		if admin == nil || admin.ID != id {
+			return "", nil, sharedErrors.ErrCommonUnauthorized
+		}
+		if err := admin.RequireEnabled(); err != nil {
+			return "", nil, err
+		}
+		return userType, map[string]any{"admin_id": id}, nil
 	default:
-		return nil, sharedErrors.ErrCommonUnauthorized
+		return "", nil, sharedErrors.ErrCommonUnauthorized
 	}
+}
 
-	return data, nil
+// requireEnabledUser 从持久化状态判断登录资格，避免使用缓存中的旧状态。
+func (svc *passportApplicationService) requireEnabledUser(ctx context.Context, id uuid.UUID) error {
+	enabled, err := svc.userRepository.IsEnabled(ctx, id)
+	if err != nil {
+		return userErrors.ErrUserQueryFailed.WrapNew(err)
+	}
+	if !enabled {
+		return userErrors.ErrUserDisabled
+	}
+	return nil
 }
 
 func (svc *passportApplicationService) userLogin(ctx context.Context, cmd *command.LoginCommand) (*model.UserLoginInfo, error) {
-	var user *userModel.User
-	var platformType valueobject.PlatformType
+	if cmd.GrantType != "wx_code" && cmd.GrantType != "wx_telephone" {
+		return nil, passportErrors.ErrPassportUserGrantTypeInvalid
+	}
+	if cmd.WxCode == "" {
+		return nil, passportErrors.ErrPassportGetWxUserFailed
+	}
+	openID, unionID, err := svc.getWxIDsByCode(ctx, cmd.WxCode)
+	if err != nil {
+		return nil, err
+	}
+	if openID == "" {
+		return nil, passportErrors.ErrPassportGetWxUserFailed
+	}
 
-	switch cmd.GrantType {
-	case "wx_code": // 微信小程序code静默登录
-		openId, unionId, err := svc.getWxIDsByCode(ctx, cmd.WxCode)
-		if err != nil {
-			return nil, err
-		}
-		if openId == "" {
-			return nil, passportErrors.ErrPassportGetWxUserFailed
-		}
-
-		var userInfo *userModel.User
-		if unionId != "" {
-			userInfo, err = svc.userDomainService.FindByWxUnionId(ctx, unionId)
-			if err != nil {
-				return nil, passportErrors.ErrPassportGetWxUserFailed.Wrap(err)
-			}
-		}
-		if userInfo == nil {
-			userInfo, err = svc.userDomainService.FindByOpenId(ctx, valueobject.PlatformWxMinioProgram.String(), openId)
-			if err != nil {
-				return nil, passportErrors.ErrPassportGetWxUserFailed.Wrap(err)
-			}
-		}
-
-		if userInfo == nil || userInfo.ID == uuid.Nil {
-			return &model.UserLoginInfo{Registered: false}, nil
-		}
-		if !userInfo.Status.Bool() {
-			return nil, userErrors.ErrUserDisabled
-		}
-
-		user = userInfo
-		platformType = valueobject.PlatformWxMinioProgram
-
-	case "wx_telephone": // 小程序授权手机号
-		openId, unionId, err := svc.getWxIDsByCode(ctx, cmd.WxCode)
-		if err != nil {
-			return nil, err
-		}
-		if openId == "" {
-			return nil, passportErrors.ErrPassportGetWxUserFailed
-		}
-
+	var telephone string
+	if cmd.GrantType == "wx_telephone" {
 		miniApp, err := wx.MiniProgram()
 		if err != nil {
-			return nil, passportErrors.ErrPassportGetWxUserFailed.Wrap(err)
+			return nil, passportErrors.ErrPassportGetWxUserFailed.WrapNew(err)
 		}
-		phone, err := miniApp.Users().GetPhoneNumber(ctx, cmd.Code, openId)
+		phone, err := miniApp.Users().GetPhoneNumber(ctx, cmd.Code, openID)
 		if err != nil {
-			return nil, passportErrors.ErrPassportGetWxUserFailed.Wrap(err)
+			return nil, passportErrors.ErrPassportGetWxUserFailed.WrapNew(err)
 		}
 		if phone == nil || phone.PurePhoneNumber == "" {
 			return nil, userErrors.ErrUserWxTelephoneParsingFailed
 		}
+		telephone = phone.PurePhoneNumber
+	}
+	return svc.loginWithWeChatIdentity(ctx, openID, unionID, telephone)
+}
 
-		userInfo, err := svc.userDomainService.FindByTelephone(ctx, phone.PurePhoneNumber)
-		if err != nil {
-			return nil, passportErrors.ErrPassportGetWxUserFailed.Wrap(err)
+// loginWithWeChatIdentity 仅接受通过微信服务端校验的标识和手机号。
+func (svc *passportApplicationService) loginWithWeChatIdentity(ctx context.Context, openID, unionID, telephone string) (*model.UserLoginInfo, error) {
+	var user *userModel.User
+	var err error
+	if telephone != "" {
+		user, err = svc.userDomainService.FindByTelephone(ctx, telephone)
+	} else {
+		if unionID != "" {
+			user, err = svc.userDomainService.FindByWxUnionId(ctx, unionID)
 		}
-		if userInfo == nil || userInfo.ID == uuid.Nil {
-			// 注册
-			userInfo, err = svc.userDomainService.Create(ctx, phone.PurePhoneNumber, unionId, openId, "", "")
-			if err != nil {
-				return nil, err
-			}
-
-			err = svc.userRepository.Save(ctx, userInfo)
-			if err != nil {
-				return nil, userErrors.ErrUserRegisterFailed.Wrap(err)
-			}
-		} else {
-			if userInfo.WxMiniProgramOpenID.Value() != openId {
-				return nil, userErrors.ErrUserTelephoneBound
-			}
-			// 更新微信绑定
-			openIdVo, _ := userVO.NewWxMiniProgramOpenID(openId)
-			unionidVo, _ := userVO.NewWxUnionID(unionId)
-			userInfo.WxMiniProgramOpenID = openIdVo
-			userInfo.WxUnionID = unionidVo
-			_ = svc.userRepository.Save(ctx, userInfo)
+		if err == nil && (user == nil || user.ID == uuid.Nil) {
+			user, err = svc.userDomainService.FindByOpenId(ctx, valueobject.PlatformWxMinioProgram.String(), openID)
 		}
-
-		user = userInfo
-		platformType = valueobject.PlatformWxMinioProgram
-
-	case "openid": // openid直接登录(测试使用)
-		userInfo, err := svc.userDomainService.FindByOpenId(ctx, valueobject.PlatformWxMinioProgram.String(), cmd.OpenId)
+	}
+	if err != nil {
+		return nil, passportErrors.ErrPassportGetWxUserFailed.WrapNew(err)
+	}
+	if user == nil || user.ID == uuid.Nil {
+		if telephone == "" {
+			return &model.UserLoginInfo{Registered: false}, nil
+		}
+		user, err = svc.userDomainService.Create(ctx, telephone, unionID, openID, "", "")
 		if err != nil {
 			return nil, err
 		}
-		if userInfo == nil || userInfo.ID == uuid.Nil {
-			return nil, userErrors.ErrUserNotFound
+		if err = svc.userRepository.Create(ctx, user); err != nil {
+			return nil, userErrors.ErrUserRegisterFailed.WrapNew(err)
 		}
-
-		user = userInfo
-		platformType = valueobject.PlatformWxMinioProgram
-
-	default:
-		return nil, passportErrors.ErrPassportUserGrantTypeInvalid
+	} else {
+		if !user.Status.Bool() {
+			return nil, userErrors.ErrUserDisabled
+		}
+		if telephone != "" {
+			binding, err := user.WeChatBindingForLogin(openID, unionID)
+			if err != nil {
+				return nil, err
+			}
+			if err := svc.userRepository.UpdateWeChatBinding(ctx, binding); err != nil {
+				return nil, userErrors.ErrUserAuthFailed.WrapNew(err)
+			}
+		}
 	}
 
 	return &model.UserLoginInfo{
 		Registered:   true,
-		PlatformType: platformType,
+		PlatformType: valueobject.PlatformWxMinioProgram,
 		UserId:       user.ID,
 		Telephone:    user.Telephone.Value(),
 		Avatar:       svc.avatarURLs.PublicURL(ctx, user.Avatar),
@@ -378,12 +340,12 @@ func (svc *passportApplicationService) getWxIDsByCode(ctx context.Context, code 
 	miniApp, clientErr := wx.MiniProgram()
 	if clientErr != nil {
 		logger.Error(ctx, passportErrors.ErrPassportGetWxUserFailed.Message, logger.ErrorField(clientErr))
-		return "", "", passportErrors.ErrPassportGetWxUserFailed.Wrap(clientErr)
+		return "", "", passportErrors.ErrPassportGetWxUserFailed.WrapNew(clientErr)
 	}
 	session, sessionErr := miniApp.Auth().Code2Session(ctx, code)
 	if sessionErr != nil {
 		logger.Error(ctx, passportErrors.ErrPassportGetWxUserFailed.Message, logger.ErrorField(sessionErr))
-		return "", "", passportErrors.ErrPassportGetWxUserFailed.Wrap(sessionErr)
+		return "", "", passportErrors.ErrPassportGetWxUserFailed.WrapNew(sessionErr)
 	}
 
 	cacheSessionKey := uuid.NewString()
@@ -412,7 +374,7 @@ func (svc *passportApplicationService) amsLogin(ctx context.Context, cmd *comman
 	admin, err := svc.adminRepository.FindByUsername(ctx, username)
 	if err != nil {
 		logger.Error(ctx, passportErrors.ErrAdminUsernameQueryFailed.Message, logger.ErrorField(err))
-		return nil, passportErrors.ErrAdminUsernameQueryFailed.Wrap(err)
+		return nil, passportErrors.ErrAdminUsernameQueryFailed.WrapNew(err)
 	}
 	if admin == nil || admin.ID <= 0 {
 		return nil, passportErrors.ErrAdminUsernameNotFound
@@ -420,6 +382,10 @@ func (svc *passportApplicationService) amsLogin(ctx context.Context, cmd *comman
 
 	if !admin.SafePassword.Verify(cmd.Password) {
 		return nil, passportErrors.ErrAdminPasswordInvalid
+	}
+
+	if err := admin.RequireEnabled(); err != nil {
+		return nil, err
 	}
 
 	return &model.AdminLoginInfo{

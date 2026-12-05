@@ -74,16 +74,8 @@ func (svc *userDomainService) FindByOpenId(ctx context.Context, platform, openid
 	return user, nil
 }
 
-// Create 创建用户
+// Create 构造新用户，调用方通过唯一索引约束的插入完成注册。
 func (svc *userDomainService) Create(ctx context.Context, telephone, unionId, wxMiniProgramOpenId, nickname, avatar string) (*model.User, error) {
-	u, err := svc.FindByTelephone(ctx, telephone)
-	if err != nil {
-		return nil, err
-	}
-	if u != nil && u.ID != uuid.Nil {
-		return u, nil
-	}
-
 	telephoneVo, err := sharedVO.NewTelephone(telephone)
 	if err != nil {
 		return nil, err

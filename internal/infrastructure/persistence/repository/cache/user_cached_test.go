@@ -1,0 +1,54 @@
+package cache
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	sharedVO "github.com/goairix/app/internal/domain/shared/valueobject"
+	"github.com/goairix/app/internal/domain/user/model"
+	"github.com/goairix/app/internal/domain/user/repository"
+	"github.com/goairix/app/internal/infrastructure/config"
+)
+
+// profileStore 在旧资料加载后、缓存回填前模拟一次状态更新。
+type profileStore struct {
+	repository.UserRepository
+	user          model.User
+	afterSnapshot func()
+}
+
+func (s *profileStore) FindById(context.Context, uuid.UUID) (*model.User, error) {
+	u := s.user
+	if s.afterSnapshot != nil {
+		s.afterSnapshot()
+		s.afterSnapshot = nil
+	}
+	return &u, nil
+}
+
+func (s *profileStore) ChangeStatus(_ context.Context, _ uuid.UUID, status sharedVO.BinaryStatus) error {
+	s.user.Status = status
+	return nil
+}
+
+func TestProfileLoadCannotRestoreInvalidatedStatus(t *testing.T) {
+	previous := config.Current()
+	config.Publish(&config.Config{})
+	t.Cleanup(func() { config.Publish(previous) })
+	repo := NewCachedUserRepository(nil, nil).(*cachedUserRepository)
+	store := &profileStore{user: model.User{ID: uuid.New(), Status: sharedVO.BinaryStatusTrue}}
+	repo.UserRepository = store
+	ctx := t.Context()
+	store.afterSnapshot = func() {
+		require.NoError(t, repo.ChangeStatus(ctx, store.user.ID, sharedVO.BinaryStatusFalse))
+	}
+	before, err := repo.FindById(ctx, store.user.ID)
+	require.NoError(t, err)
+	require.True(t, before.Status.Bool())
+	after, err := repo.FindById(ctx, store.user.ID)
+	require.NoError(t, err)
+	require.False(t, after.Status.Bool())
+}

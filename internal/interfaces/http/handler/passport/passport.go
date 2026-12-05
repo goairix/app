@@ -44,7 +44,6 @@ func (h *Handler) Login(ctx *gin.Context) {
 		GrantType:    req.GrantType,
 		WxCode:       req.WxCode,
 		Code:         req.Code,
-		OpenId:       req.OpenId,
 		Username:     req.Username,
 		Password:     req.Password,
 	})

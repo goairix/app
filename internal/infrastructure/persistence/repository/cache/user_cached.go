@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,8 +32,9 @@ type userCacheDTO struct {
 	CreatedAt           time.Time `json:"created_at"`
 }
 
+// cachedUserRepository 仅缓存按 ID 展示的用户资料。认证状态和微信、手机号绑定由数据库直接返回。
 type cachedUserRepository struct {
-	next        userDomainRepo.UserRepository
+	userDomainRepo.UserRepository
 	cache       *persistCache.TypedCache[userCacheDTO]
 	cacheTTL    time.Duration
 	avatarPaths *userAdapter.AvatarPaths
@@ -43,10 +45,10 @@ func NewCachedUserRepository(txManager transactions.TransactionManager, avatarPa
 	cacheTTL := 10 * time.Minute
 	tc := persistCache.NewTypedCacheWith[userCacheDTO](driver, "user", cacheTTL)
 	return &cachedUserRepository{
-		next:        userRepository.NewUserRepository(txManager, avatarPaths),
-		avatarPaths: avatarPaths,
-		cache:       tc,
-		cacheTTL:    cacheTTL,
+		UserRepository: userRepository.NewUserRepository(txManager, avatarPaths),
+		avatarPaths:    avatarPaths,
+		cache:          tc,
+		cacheTTL:       cacheTTL,
 	}
 }
 
@@ -83,96 +85,52 @@ func toDomain(dto *userCacheDTO) *model.User {
 	}
 }
 
-func (r *cachedUserRepository) tagsFor(u *model.User) []string {
-	var tags []string
-	if u.ID != uuid.Nil {
-		tags = append(tags, "user:"+u.ID.String())
-	}
-	if v := u.Telephone.Value(); v != "" {
-		tags = append(tags, "tel:"+v)
-	}
-	if v := u.WxUnionID.Value(); v != "" {
-		tags = append(tags, "union:"+v)
-	}
-	if v := u.WxMiniProgramOpenID.Value(); v != "" {
-		tags = append(tags, "mp:"+v)
-	}
-	if v := u.WxOfficialOpenID.Value(); v != "" {
-		tags = append(tags, "off:"+v)
-	}
-	return tags
-}
-
-func (r *cachedUserRepository) invalidateByUser(ctx context.Context, u *model.User) {
-	if u == nil {
-		return
-	}
-	_ = r.cache.InvalidateTags(ctx, r.tagsFor(u)...)
-}
+// errUserCacheMiss 用于向 GetOrLoad 表示记录不存在，避免缓存空用户。
+var errUserCacheMiss = errors.New("user record absent")
 
 func (r *cachedUserRepository) FindById(ctx context.Context, id uuid.UUID) (*model.User, error) {
-	base := "id:" + id.String()
-	// 命中缓存
-	if dto, ok, _ := r.cache.Get(ctx, base, "user:"+id.String()); ok && dto.ID != uuid.Nil {
-		return toDomain(&dto), nil
+	if ctx.Value(transactions.TxKey{}) != nil {
+		return r.UserRepository.FindById(ctx, id)
 	}
-	// 加载并写入缓存（仅缓存有效实体）
-	u, err := r.next.FindById(ctx, id)
-	if err != nil || u == nil || u.ID == uuid.Nil {
-		return u, err
+	// GetOrLoad 在查询数据库前固定标签版本，并发更新后的新版本不会读到旧查询的回填。
+	dto, err := r.cache.GetOrLoad(ctx, "id:"+id.String(), r.cacheTTL, func(ctx context.Context) (userCacheDTO, error) {
+		u, err := r.UserRepository.FindById(ctx, id)
+		if err != nil {
+			return userCacheDTO{}, err
+		}
+		if u == nil || u.ID == uuid.Nil {
+			return userCacheDTO{}, errUserCacheMiss
+		}
+		return *r.toDTO(ctx, u), nil
+	}, "user:"+id.String())
+	if errors.Is(err, errUserCacheMiss) {
+		return &model.User{}, nil
 	}
-	_ = r.cache.Set(ctx, base, *r.toDTO(ctx, u), r.cacheTTL, "user:"+u.ID.String())
-	return u, nil
-}
-
-func (r *cachedUserRepository) FindByTelephone(ctx context.Context, telephone string) (*model.User, error) {
-	base := "tel:" + telephone
-	if dto, ok, _ := r.cache.Get(ctx, base, "tel:"+telephone); ok && dto.ID != uuid.Nil {
-		return toDomain(&dto), nil
-	}
-	u, err := r.next.FindByTelephone(ctx, telephone)
-	if err != nil || u == nil || u.ID == uuid.Nil {
-		return u, err
-	}
-	_ = r.cache.Set(ctx, base, *r.toDTO(ctx, u), r.cacheTTL, "tel:"+telephone)
-	return u, nil
-}
-
-func (r *cachedUserRepository) FindByUnionId(ctx context.Context, unionId string) (*model.User, error) {
-	base := "union:" + unionId
-	if dto, ok, _ := r.cache.Get(ctx, base, "union:"+unionId); ok && dto.ID != uuid.Nil {
-		return toDomain(&dto), nil
-	}
-	u, err := r.next.FindByUnionId(ctx, unionId)
-	if err != nil || u == nil || u.ID == uuid.Nil {
-		return u, err
-	}
-	_ = r.cache.Set(ctx, base, *r.toDTO(ctx, u), r.cacheTTL, "union:"+unionId)
-	return u, nil
-}
-
-func (r *cachedUserRepository) FindByOpenId(ctx context.Context, platform, openId string) (*model.User, error) {
-	tag := "openid:" + platform + ":" + openId
-	base := tag
-	if dto, ok, _ := r.cache.Get(ctx, base, tag); ok && dto.ID != uuid.Nil {
-		return toDomain(&dto), nil
-	}
-	u, err := r.next.FindByOpenId(ctx, platform, openId)
-	if err != nil || u == nil || u.ID == uuid.Nil {
-		return u, err
-	}
-	err = r.cache.Set(ctx, base, *r.toDTO(ctx, u), r.cacheTTL, tag)
 	if err != nil {
-		logger.Error(ctx, "缓存失败", logger.ErrorField(err))
+		return nil, err
 	}
-	return u, nil
+	return toDomain(&dto), nil
 }
 
-func (r *cachedUserRepository) Save(ctx context.Context, userInfo *model.User) error {
-	if err := r.next.Save(ctx, userInfo); err != nil {
+// invalidateProfile 在数据库写入成功后使缓存失效，缓存故障只影响资料展示。
+func (r *cachedUserRepository) invalidateProfile(ctx context.Context, id uuid.UUID) {
+	if err := r.cache.InvalidateTags(ctx, "user:"+id.String()); err != nil {
+		logger.Warn(ctx, "用户资料缓存失效失败", logger.ErrorField(err))
+	}
+}
+
+func (r *cachedUserRepository) UpdateWeChatBinding(ctx context.Context, u *model.User) error {
+	if err := r.UserRepository.UpdateWeChatBinding(ctx, u); err != nil {
 		return err
 	}
-	// 标签版本失效，避免扫描删除
-	r.invalidateByUser(ctx, userInfo)
+	r.invalidateProfile(ctx, u.ID)
+	return nil
+}
+
+func (r *cachedUserRepository) ChangeStatus(ctx context.Context, id uuid.UUID, status sharedVO.BinaryStatus) error {
+	if err := r.UserRepository.ChangeStatus(ctx, id, status); err != nil {
+		return err
+	}
+	r.invalidateProfile(ctx, id)
 	return nil
 }
