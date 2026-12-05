@@ -13,9 +13,16 @@ import (
 
 func TestTraceFormatsOnlyVisibleSQL(t *testing.T) {
 	core, logs := observer.New(zap.WarnLevel)
-	l := &GormLogger{LogLevel: gormLogger.Warn, SlowThreshold: time.Second, _zapLogger: zap.New(core)}
+	l := &GormLogger{
+		LogLevel:      gormLogger.Warn,
+		SlowThreshold: time.Second,
+		_zapLogger:    zap.New(core),
+	}
 	formatted := 0
-	sql := func() (string, int64) { formatted++; return "SELECT 1", 1 }
+	sql := func() (string, int64) {
+		formatted++
+		return "SELECT 1", 1
+	}
 	l.Trace(t.Context(), time.Now(), sql, nil)
 	l.LogLevel = gormLogger.Info
 	l.Trace(t.Context(), time.Now(), sql, nil)

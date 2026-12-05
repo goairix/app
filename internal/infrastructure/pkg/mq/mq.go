@@ -31,13 +31,21 @@ type Client struct {
 }
 
 func newClient(backend backend, closeConnection func() error, monitorEnabled bool) (*Client, error) {
-	client := &Client{backend: backend, publisher: backend, subscriber: backend, closeConnection: closeConnection}
+	client := &Client{
+		backend:         backend,
+		publisher:       backend,
+		subscriber:      backend,
+		closeConnection: closeConnection,
+	}
 	if !monitorEnabled {
 		return client, nil
 	}
 	instrumentation, err := otelmq.New(otelmq.Options{})
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("initialize MQ telemetry: %w", err), client.Close(context.Background()))
+		return nil, errors.Join(
+			fmt.Errorf("initialize MQ telemetry: %w", err),
+			client.Close(context.Background()),
+		)
 	}
 	client.publisher = instrumentation.Publisher(backend)
 	client.subscriber = instrumentation.Subscriber(backend)
@@ -77,7 +85,11 @@ func Init(ctx context.Context, cfg *config.Config) (*Client, error) {
 		}
 		return newClient(adapter, redisClient.Close, monitorEnabled)
 	case "amqp":
-		adapter, err := rabbitadapter.NewReconnecting(ctx, rabbitDialer(rabbitURL(cfg)), rabbitadapter.Options{Prefix: QueuePrefix})
+		adapter, err := rabbitadapter.NewReconnecting(
+			ctx,
+			rabbitDialer(rabbitURL(cfg)),
+			rabbitadapter.Options{Prefix: QueuePrefix},
+		)
 		if err != nil {
 			return nil, err
 		}

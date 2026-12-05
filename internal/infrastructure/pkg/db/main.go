@@ -27,7 +27,10 @@ func initMainDB(ctx context.Context, cfg *config.Config) (*gorm.DB, error) {
 			cfg.Database.Port,
 			cfg.Database.Database,
 		) + "?charset=utf8mb4&parseTime=True&loc=Asia%2FShanghai"
-		dbConnector = &mysqlStartup{Dialector: mysql.Open(dsn).(*mysql.Dialector), ctx: ctx}
+		dbConnector = &mysqlStartup{
+			Dialector: mysql.Open(dsn).(*mysql.Dialector),
+			ctx:       ctx,
+		}
 	case "postgres":
 		dsn := fmt.Sprintf(
 			"host=%s user=%s password=%s dbname=%s port=%d sslmode=disable TimeZone=Asia/Shanghai",
@@ -56,7 +59,10 @@ func (m *mysqlStartup) Initialize(db *gorm.DB) error {
 	if err != nil {
 		return err
 	}
-	m.Conn = mysqlVersionQuery{DB: pool, ctx: m.ctx}
+	m.Conn = mysqlVersionQuery{
+		DB:  pool,
+		ctx: m.ctx,
+	}
 	err = m.Dialector.Initialize(db)
 	// Restore the original dialector and pool before GORM wraps statements or closes a failed initialization.
 	m.Conn = pool
@@ -77,7 +83,8 @@ func (p mysqlVersionQuery) QueryRowContext(_ context.Context, query string, args
 
 func openDatabase(ctx context.Context, dbConnector gorm.Dialector, cfg config.DatabaseConfig) (*gorm.DB, error) {
 	db, err := gorm.Open(dbConnector, &gorm.Config{
-		DisableAutomaticPing:                     true, // PingContext below keeps startup cancellation and pool ownership together.
+		// PingContext below keeps startup cancellation and pool ownership together.
+		DisableAutomaticPing:                     true,
 		SkipDefaultTransaction:                   true, // 禁用默认事务
 		DisableForeignKeyConstraintWhenMigrating: true, // 禁用创建外键约束
 		NamingStrategy: schema.NamingStrategy{

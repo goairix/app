@@ -7,9 +7,10 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/goairix/app/internal/infrastructure/config"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/goairix/app/internal/infrastructure/config"
 )
 
 func newRedisClient(cfg config.RedisItem) (redis.UniversalClient, error) {

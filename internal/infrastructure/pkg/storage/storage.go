@@ -77,9 +77,19 @@ func generateStorageDriver(cfg Config) (fs.FileSystem, error) {
 				return nil, err
 			}
 		}
-		driver, err = local.New(local.Config{RootPath: cfg.Local.RootPath, MultipartStorage: state})
+		driver, err = local.New(local.Config{
+			RootPath:         cfg.Local.RootPath,
+			MultipartStorage: state,
+		})
 		if err == nil {
-			driver = &localMultipartFS{FileSystem: driver, uploads: localUploads{Uploader: driver.Uploader(), files: driver, state: state}}
+			driver = &localMultipartFS{
+				FileSystem: driver,
+				uploads: localUploads{
+					Uploader: driver.Uploader(),
+					files:    driver,
+					state:    state,
+				},
+			}
 		}
 	case "minio":
 		endpoint := cfg.Minio.Endpoint

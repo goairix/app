@@ -96,6 +96,9 @@ func Open(c *config.Config, main redis.Client) (*Storage, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Storage{driver: driver, cdnDomain: cfg.CdnDomain}
+	s := &Storage{
+		driver:    driver,
+		cdnDomain: cfg.CdnDomain,
+	}
 	return s, nil
 }

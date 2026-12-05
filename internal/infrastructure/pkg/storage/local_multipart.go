@@ -29,7 +29,13 @@ type localUploads struct {
 
 // CompleteMultipartUpload publishes atomically after all tracked parts and their manifest
 // have been retired. Abort can locate the staging file using the SQL record alone.
-func (s *localUploads) CompleteMultipartUpload(ctx context.Context, path, id string, parts []fs.MultipartPart, opts ...fs.Option) error {
+func (s *localUploads) CompleteMultipartUpload(
+	ctx context.Context,
+	path string,
+	id string,
+	parts []fs.MultipartPart,
+	opts ...fs.Option,
+) error {
 	m, err := s.state.Get(id)
 	if err != nil {
 		return err
@@ -125,7 +131,14 @@ func (s *localUploads) removeStage(ctx context.Context, stage string) error {
 
 // UploadPart atomically replaces a retried part at its original path. The SQL row lock
 // serializes manifest updates, so cleanup can always find every acknowledged part.
-func (s *localUploads) UploadPart(ctx context.Context, path, id string, number int, r io.Reader, opts ...fs.Option) (string, error) {
+func (s *localUploads) UploadPart(
+	ctx context.Context,
+	path string,
+	id string,
+	number int,
+	r io.Reader,
+	opts ...fs.Option,
+) (string, error) {
 	m, err := s.state.Get(id)
 	if err != nil {
 		return "", err
@@ -147,7 +160,12 @@ func (s *localUploads) UploadPart(ctx context.Context, path, id string, number i
 }
 
 // ListUploadedParts supports sparse and one-based part numbers when resuming an upload.
-func (s *localUploads) ListUploadedParts(_ context.Context, _ string, id string, _ ...fs.Option) ([]fs.MultipartPart, error) {
+func (s *localUploads) ListUploadedParts(
+	_ context.Context,
+	_ string,
+	id string,
+	_ ...fs.Option,
+) ([]fs.MultipartPart, error) {
 	m, err := s.state.Get(id)
 	if err != nil {
 		return nil, err
@@ -158,7 +176,11 @@ func (s *localUploads) ListUploadedParts(_ context.Context, _ string, id string,
 		if err != nil {
 			return nil, err
 		}
-		parts = append(parts, fs.MultipartPart{PartNumber: number, ETag: name, Size: info.Size()})
+		parts = append(parts, fs.MultipartPart{
+			PartNumber: number,
+			ETag:       name,
+			Size:       info.Size(),
+		})
 	}
 	sort.Slice(parts, func(i, j int) bool { return parts[i].PartNumber < parts[j].PartNumber })
 	return parts, nil

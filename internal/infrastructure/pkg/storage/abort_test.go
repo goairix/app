@@ -6,10 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goairix/app/internal/infrastructure/config"
-	"github.com/goairix/app/internal/infrastructure/pkg/storage"
 	"github.com/goairix/fs"
 	"github.com/stretchr/testify/require"
+
+	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/pkg/storage"
 )
 
 // A failed unlink must leave the manifest available for the next sweep.
@@ -21,7 +22,13 @@ func TestLocalAbortRetriesBeforeRetiringManifest(t *testing.T) {
 	u := s.FileSystem().Uploader()
 	id, err := u.InitMultipartUpload(t.Context(), "document")
 	require.NoError(t, err)
-	name, err := u.UploadPart(t.Context(), "document", id, 1, strings.NewReader("part"))
+	name, err := u.UploadPart(
+		t.Context(),
+		"document",
+		id,
+		1,
+		strings.NewReader("part"),
+	)
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(name))
 	require.NoError(t, os.Mkdir(name, 0700))
@@ -50,9 +57,21 @@ func TestLocalCompleteCleansUnlistedPartsAndPreservesDestinationOnFailure(t *tes
 		id, err := u.InitMultipartUpload(t.Context(), path)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = u.AbortMultipartUpload(t.Context(), path, id) })
-		saved, err := u.UploadPart(t.Context(), path, id, 1, strings.NewReader("new"))
+		saved, err := u.UploadPart(
+			t.Context(),
+			path,
+			id,
+			1,
+			strings.NewReader("new"),
+		)
 		require.NoError(t, err)
-		other, err := u.UploadPart(t.Context(), path, id, 2, strings.NewReader("extra"))
+		other, err := u.UploadPart(
+			t.Context(),
+			path,
+			id,
+			2,
+			strings.NewReader("extra"),
+		)
 		require.NoError(t, err)
 		parts := []fs.MultipartPart{{PartNumber: 1}}
 		if invalid {
@@ -89,15 +108,32 @@ func TestLocalCompleteDoesNotPublishBeforeCleanup(t *testing.T) {
 	id, err := u.InitMultipartUpload(t.Context(), path)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = u.AbortMultipartUpload(t.Context(), path, id) })
-	_, err = u.UploadPart(t.Context(), path, id, 1, strings.NewReader("publish"))
+	_, err = u.UploadPart(
+		t.Context(),
+		path,
+		id,
+		1,
+		strings.NewReader("publish"),
+	)
 	require.NoError(t, err)
-	other, err := u.UploadPart(t.Context(), path, id, 2, strings.NewReader("other"))
+	other, err := u.UploadPart(
+		t.Context(),
+		path,
+		id,
+		2,
+		strings.NewReader("other"),
+	)
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(other))
 	require.NoError(t, os.Mkdir(other, 0700))
 	t.Cleanup(func() { _ = os.RemoveAll(other) })
 	require.NoError(t, os.WriteFile(filepath.Join(other, "busy"), nil, 0600))
-	require.Error(t, u.CompleteMultipartUpload(t.Context(), path, id, []fs.MultipartPart{{PartNumber: 1}}))
+	require.Error(t, u.CompleteMultipartUpload(
+		t.Context(),
+		path,
+		id,
+		[]fs.MultipartPart{{PartNumber: 1}},
+	))
 	require.NoFileExists(t, filepath.Join(root, path))
 	require.FileExists(t, filepath.Join(root, ".multipart", id+".json"))
 }

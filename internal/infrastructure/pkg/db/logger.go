@@ -46,7 +46,10 @@ func (l *GormLogger) Info(ctx context.Context, msg string, data ...any) {
 			for i, datum := range data {
 				index := i + 1
 				if index%2 != 0 {
-					fields = append(fields, logger.Field{Key: datum.(string), Value: data[index]})
+					fields = append(fields, logger.Field{
+						Key:   datum.(string),
+						Value: data[index],
+					})
 				}
 			}
 		}
@@ -61,7 +64,10 @@ func (l *GormLogger) Warn(ctx context.Context, msg string, data ...any) {
 			for i, datum := range data {
 				index := i + 1
 				if index%2 != 0 {
-					fields = append(fields, logger.Field{Key: datum.(string), Value: data[index]})
+					fields = append(fields, logger.Field{
+						Key:   datum.(string),
+						Value: data[index],
+					})
 				}
 			}
 		}
@@ -76,7 +82,10 @@ func (l *GormLogger) Error(ctx context.Context, msg string, data ...any) {
 			for i, datum := range data {
 				index := i + 1
 				if index%2 != 0 {
-					fields = append(fields, logger.Field{Key: datum.(string), Value: data[index]})
+					fields = append(fields, logger.Field{
+						Key:   datum.(string),
+						Value: data[index],
+					})
 				}
 			}
 		}

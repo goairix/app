@@ -25,9 +25,17 @@ func TestCanceledPingClosesPool(t *testing.T) {
 	defer func() { require.NoError(t, pool.Close()) }()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	_, err = openDatabase(ctx, postgres.New(postgres.Config{Conn: pool}), config.DatabaseConfig{})
+	_, err = openDatabase(
+		ctx,
+		postgres.New(postgres.Config{Conn: pool}),
+		config.DatabaseConfig{},
+	)
 	require.ErrorIs(t, err, context.Canceled)
-	require.ErrorContains(t, pool.PingContext(t.Context()), "database is closed")
+	require.ErrorContains(
+		t,
+		pool.PingContext(t.Context()),
+		"database is closed",
+	)
 }
 
 func TestMySQLInitializationHonorsCancellation(t *testing.T) {
@@ -39,11 +47,16 @@ func TestMySQLInitializationHonorsCancellation(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { require.NoError(t, socket.Close()) }()
 	cfg := &config.Config{}
-	cfg.Database.Driver, cfg.Database.Host, cfg.Database.Port = "mysql", "127.0.0.1", socket.Addr().(*net.TCPAddr).Port
+	cfg.Database.Driver = "mysql"
+	cfg.Database.Host = "127.0.0.1"
+	cfg.Database.Port = socket.Addr().(*net.TCPAddr).Port
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { _, err := Initialize(ctx, cfg); done <- err }()
+	go func() {
+		_, err := Initialize(ctx, cfg)
+		done <- err
+	}()
 	require.NoError(t, socket.SetDeadline(time.Now().Add(2*time.Second)))
 	conn, err := socket.Accept()
 	require.NoError(t, err)
@@ -66,7 +79,11 @@ func TestConfiguredPoolReusesConnection(t *testing.T) {
 	closeLog, err := logger.InitLogger(&config.Config{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, closeLog()) })
-	cfg := config.DatabaseConfig{MaxOpenConns: 4, MaxIdleConns: 2, ConnMaxLifetime: time.Minute}
+	cfg := config.DatabaseConfig{
+		MaxOpenConns:    4,
+		MaxIdleConns:    2,
+		ConnMaxLifetime: time.Minute,
+	}
 	db, err := openDatabase(t.Context(), postgres.Open(dsn), cfg)
 	require.NoError(t, err)
 	pool, err := db.DB()

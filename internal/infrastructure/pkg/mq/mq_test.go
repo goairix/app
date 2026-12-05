@@ -11,12 +11,13 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goairix/app/internal/infrastructure/config"
 	mqv2 "github.com/goairix/mq/v2"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
+
+	"github.com/goairix/app/internal/infrastructure/config"
 )
 
 func TestDisabledQueueHasNoAdapter(t *testing.T) {
@@ -31,7 +32,13 @@ func TestDisabledQueueHasNoAdapter(t *testing.T) {
 func TestEnabledQueueRoundTrip(t *testing.T) {
 	for _, driver := range []string{"memory", "amqp", "redis"} {
 		t.Run(driver, func(t *testing.T) {
-			cfg := &config.Config{Monitor: config.Monitor{Enabled: new(false)}, MessageQueue: config.MessageQueue{Enabled: true, Driver: driver}}
+			cfg := &config.Config{
+				Monitor: config.Monitor{Enabled: new(false)},
+				MessageQueue: config.MessageQueue{
+					Enabled: true,
+					Driver:  driver,
+				},
+			}
 			cfg.Redis.Main.Mode, cfg.Redis.Cache.Mode, cfg.Redis.MQ.Mode = "unused", "unused", "unused"
 			switch driver {
 			case "amqp":
@@ -54,7 +61,10 @@ func TestEnabledQueueRoundTrip(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				cfg.Redis.MQ = config.RedisItem{Host: host, Port: port}
+				cfg.Redis.MQ = config.RedisItem{
+					Host: host,
+					Port: port,
+				}
 			}
 			testRoundTrip(t, cfg)
 		})
@@ -74,7 +84,10 @@ func testRoundTrip(t *testing.T, cfg *config.Config) {
 	if client.publisher != mqv2.Publisher(client.backend) || client.subscriber != mqv2.Subscriber(client.backend) {
 		t.Fatal("monitor disabled but MQ installed a publisher or subscriber wrapper")
 	}
-	sub := mqv2.Subscription{Topic: fmt.Sprintf("test.event.%d", time.Now().UnixNano()), Name: QueuePrefix}
+	sub := mqv2.Subscription{
+		Topic: fmt.Sprintf("test.event.%d", time.Now().UnixNano()),
+		Name:  QueuePrefix,
+	}
 	if err := client.Prepare(ctx, sub); err != nil {
 		t.Fatal(err)
 	}
@@ -113,14 +126,20 @@ func testRoundTrip(t *testing.T, cfg *config.Config) {
 }
 
 func TestEnabledQueueRejectsUnknownDriver(t *testing.T) {
-	_, err := Init(t.Context(), &config.Config{MessageQueue: config.MessageQueue{Enabled: true, Driver: "unknown"}})
+	_, err := Init(t.Context(), &config.Config{MessageQueue: config.MessageQueue{
+		Enabled: true,
+		Driver:  "unknown",
+	}})
 	if err == nil {
 		t.Fatal("unknown MQ driver should fail initialization")
 	}
 }
 
 func TestClientPropagatesTraceContext(t *testing.T) {
-	client, err := Init(t.Context(), &config.Config{MessageQueue: config.MessageQueue{Enabled: true, Driver: "memory"}})
+	client, err := Init(t.Context(), &config.Config{MessageQueue: config.MessageQueue{
+		Enabled: true,
+		Driver:  "memory",
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +150,10 @@ func TestClientPropagatesTraceContext(t *testing.T) {
 		TraceFlags: trace.FlagsSampled,
 	})
 	ctx := trace.ContextWithSpanContext(context.Background(), spanContext)
-	sub := mqv2.Subscription{Topic: "trace.event", Name: QueuePrefix}
+	sub := mqv2.Subscription{
+		Topic: "trace.event",
+		Name:  QueuePrefix,
+	}
 	received := make(chan trace.SpanContext, 1)
 	runCtx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -171,7 +193,10 @@ func TestCancelRabbitStartupClosesHandshake(t *testing.T) {
 	defer func() { _ = listener.Close() }()
 	deadline := time.Now().Add(3 * time.Second)
 	require.NoError(t, listener.SetDeadline(deadline))
-	cfg := &config.Config{MessageQueue: config.MessageQueue{Enabled: true, Driver: "amqp"}}
+	cfg := &config.Config{MessageQueue: config.MessageQueue{
+		Enabled: true,
+		Driver:  "amqp",
+	}}
 	cfg.MessageQueue.Amqp.Host, cfg.MessageQueue.Amqp.Port, err = net.SplitHostPort(listener.Addr().String())
 	require.NoError(t, err)
 	ctx, cancel := context.WithCancel(t.Context())
@@ -214,15 +239,23 @@ func TestRabbitURLPreservesCredentialsAndVirtualHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if parsed.Host != "rabbit.example" || parsed.Port != 5672 || parsed.Username != "user@company" || parsed.Password != "p@ss:/word" || parsed.Vhost != "/team/prod" {
+	if parsed.Host != "rabbit.example" || parsed.Port != 5672 || parsed.Username != "user@company" ||
+		parsed.Password != "p@ss:/word" ||
+		parsed.Vhost != "/team/prod" {
 		t.Fatalf("RabbitMQ URL lost configuration: %+v", parsed)
 	}
 }
 
 func TestRedisMQReportsConnectionFailureAtStartup(t *testing.T) {
 	// An invalid TCP service name fails deterministically without relying on an unused port.
-	cfg := &config.Config{MessageQueue: config.MessageQueue{Enabled: true, Driver: "redis"}}
-	cfg.Redis.MQ = config.RedisItem{Host: "127.0.0.1", Port: "invalid-redis-mq-test-port"}
+	cfg := &config.Config{MessageQueue: config.MessageQueue{
+		Enabled: true,
+		Driver:  "redis",
+	}}
+	cfg.Redis.MQ = config.RedisItem{
+		Host: "127.0.0.1",
+		Port: "invalid-redis-mq-test-port",
+	}
 	cfg.Redis.MQ.Pool.MaxRetries = -1
 	client, err := Init(t.Context(), cfg)
 	if client != nil {
@@ -252,8 +285,11 @@ func TestRedisMQConnectionModes(t *testing.T) {
 			},
 		},
 		{
-			name:   "cluster",
-			config: config.RedisItem{Mode: "cluster", Cluster: config.ClusterConfig{Addrs: []string{"redis-1:6379", "redis-2:6379"}}},
+			name: "cluster",
+			config: config.RedisItem{
+				Mode:    "cluster",
+				Cluster: config.ClusterConfig{Addrs: []string{"redis-1:6379", "redis-2:6379"}},
+			},
 			check: func(t *testing.T, client redis.UniversalClient) {
 				t.Helper()
 				cluster, ok := client.(*redis.ClusterClient)
@@ -262,8 +298,16 @@ func TestRedisMQConnectionModes(t *testing.T) {
 				}
 			},
 		},
-		{name: "cluster missing addresses", config: config.RedisItem{Mode: "cluster"}, wantErr: true},
-		{name: "sentinel missing master", config: config.RedisItem{Mode: "sentinel"}, wantErr: true},
+		{
+			name:    "cluster missing addresses",
+			config:  config.RedisItem{Mode: "cluster"},
+			wantErr: true,
+		},
+		{
+			name:    "sentinel missing master",
+			config:  config.RedisItem{Mode: "sentinel"},
+			wantErr: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

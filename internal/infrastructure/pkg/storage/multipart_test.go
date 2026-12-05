@@ -9,13 +9,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/goairix/app/internal/infrastructure/config"
-	appredis "github.com/goairix/app/internal/infrastructure/pkg/redis"
-	"github.com/goairix/app/internal/infrastructure/pkg/storage"
 	"github.com/goairix/fs"
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
+
+	"github.com/goairix/app/internal/infrastructure/config"
+	appredis "github.com/goairix/app/internal/infrastructure/pkg/redis"
+	"github.com/goairix/app/internal/infrastructure/pkg/storage"
 )
 
 func TestResumeLegacyRedisMultipartUpload(t *testing.T) {
@@ -28,7 +29,9 @@ func TestResumeLegacyRedisMultipartUpload(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	root := t.TempDir()
 	cfg := &config.Config{}
-	cfg.Storage.Driver, cfg.Storage.Local.RootPath, cfg.Storage.Local.MultipartStorage = "local", root, "redis"
+	cfg.Storage.Driver = "local"
+	cfg.Storage.Local.RootPath = root
+	cfg.Storage.Local.MultipartStorage = "redis"
 	instance, err := storage.Open(cfg, client)
 	require.NoError(t, err)
 	id, path := uuid.NewString(), "uploads/legacy.txt"
@@ -70,7 +73,9 @@ func TestOptionalLocalStorageRoundTrip(t *testing.T) {
 				main = r
 			}
 			cfg := &config.Config{}
-			cfg.Storage.Driver, cfg.Storage.Local.RootPath, cfg.Storage.Local.MultipartStorage = "local", t.TempDir(), state
+			cfg.Storage.Driver = "local"
+			cfg.Storage.Local.RootPath = t.TempDir()
+			cfg.Storage.Local.MultipartStorage = state
 			s, err := storage.Open(cfg, main)
 			require.NoError(t, err)
 			u := s.FileSystem().Uploader()
@@ -83,9 +88,19 @@ func TestOptionalLocalStorageRoundTrip(t *testing.T) {
 				require.NoError(t, err)
 				require.EqualValues(t, 1, count)
 			}
-			tag, err := u.UploadPart(t.Context(), path, id, 1, strings.NewReader("hello storage"))
+			tag, err := u.UploadPart(
+				t.Context(),
+				path,
+				id,
+				1,
+				strings.NewReader("hello storage"),
+			)
 			require.NoError(t, err)
-			require.NoError(t, u.CompleteMultipartUpload(t.Context(), path, id, []fs.MultipartPart{{PartNumber: 1, ETag: tag}}))
+			parts := []fs.MultipartPart{{
+				PartNumber: 1,
+				ETag:       tag,
+			}}
+			require.NoError(t, u.CompleteMultipartUpload(t.Context(), path, id, parts))
 			file, err := s.FileSystem().Open(t.Context(), path)
 			require.NoError(t, err)
 			defer func() { require.NoError(t, file.Close()) }()
