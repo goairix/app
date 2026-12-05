@@ -1,13 +1,17 @@
 package file
 
 import (
+	"context"
+	"errors"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/goairix/app/internal/application/file/service"
-	"github.com/goairix/app/internal/infrastructure/pkg/logger"
+	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 	fileReq "github.com/goairix/app/internal/interfaces/http/dto/request/file"
 	"github.com/goairix/app/internal/interfaces/http/dto/response/api"
@@ -28,20 +32,58 @@ func NewUploaderHandler(uploaderService service.UploaderApplicationService) *Upl
 	}
 }
 
+const (
+	// maxPartBytes is the largest accepted part payload. Form fields have a separate allowance.
+	maxPartBytes int64 = 16 << 20
+	formOverhead int64 = 1 << 20
+)
+
+// uploadForm limits the stream before parsing any fields, including for chunked uploads.
+func uploadForm(ctx *gin.Context, spanCtx context.Context, fileLimit int64) *multipart.FileHeader {
+	r := ctx.Request
+	limit := fileLimit + formOverhead
+	tooLarge := func() {
+		ctx.JSON(http.StatusRequestEntityTooLarge, api.Fail(spanCtx, "上传请求过大", api.CodeFail))
+	}
+	if r.ContentLength > limit {
+		tooLarge()
+		return nil
+	}
+	r.Body = http.MaxBytesReader(ctx.Writer, r.Body, limit)
+	err := r.ParseMultipartForm(1 << 20)
+	if err == nil && r.ContentLength < 0 {
+		// Read the epilogue as well, so an early closing boundary cannot bypass the body cap.
+		_, err = io.Copy(io.Discard, r.Body)
+	}
+	var sizeErr *http.MaxBytesError
+	if errors.As(err, &sizeErr) || errors.Is(err, multipart.ErrMessageTooLarge) {
+		tooLarge()
+		return nil
+	}
+	if err != nil || r.MultipartForm == nil || len(r.MultipartForm.File["file"]) == 0 {
+		ctx.JSON(http.StatusOK, api.Fail(spanCtx, "文件上传失败", api.CodeFail))
+		return nil
+	}
+	header := r.MultipartForm.File["file"][0]
+	if header.Size > fileLimit {
+		tooLarge()
+		return nil
+	}
+	return header
+}
+
 // UploadFile 上传文件
 func (c *UploaderHandler) UploadFile(ctx *gin.Context) {
 	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), c.baseTraceSpanName+".UploadFile")
 	defer span.End()
 
-	fileForm, header, err := ctx.Request.FormFile("file")
-	if err != nil {
-		logger.Warn(ctx, "文件上传失败", logger.ErrorField(err))
-		ctx.JSON(http.StatusOK, api.Fail(spanCtx, "文件上传失败", api.CodeFail))
+	policy := config.AmsFileAllow
+	maxSize := max(policy.Image.AllowCapacitySize, policy.Audio.AllowCapacitySize, policy.Video.AllowCapacitySize,
+		policy.Document.AllowCapacitySize, policy.Compressed.AllowCapacitySize)
+	header := uploadForm(ctx, spanCtx, maxSize.ToInt())
+	if header == nil {
 		return
 	}
-	defer func() {
-		_ = fileForm.Close()
-	}()
 
 	file, err := c.uploaderService.UploadFile(spanCtx, header)
 	if err != nil {
@@ -77,6 +119,10 @@ func (c *UploaderHandler) UploadPart(ctx *gin.Context) {
 	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), c.baseTraceSpanName+".UploadPart")
 	defer span.End()
 
+	header := uploadForm(ctx, spanCtx, maxPartBytes)
+	if header == nil {
+		return
+	}
 	uploadID := ctx.PostForm("upload_id")
 	filePath := ctx.PostForm("path")
 	partNumberStr := ctx.PostForm("part_number")
@@ -90,16 +136,6 @@ func (c *UploaderHandler) UploadPart(ctx *gin.Context) {
 		ctx.JSON(http.StatusOK, api.Fail(spanCtx, "分片编号格式错误", api.CodeFail))
 		return
 	}
-
-	fileForm, header, err := ctx.Request.FormFile("file")
-	if err != nil {
-		logger.Error(spanCtx, "文件分片读取失败", logger.ErrorField(err))
-		ctx.JSON(http.StatusOK, api.Fail(spanCtx, "文件分片读取失败", api.CodeFail))
-		return
-	}
-	defer func() {
-		_ = fileForm.Close()
-	}()
 
 	res, err := c.uploaderService.UploadPart(spanCtx, filePath, uploadID, partNumber, header)
 	if err != nil {
