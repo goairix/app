@@ -23,7 +23,10 @@ type connectionState struct {
 }
 
 func (s *connectionState) close(ctx context.Context) error {
-	adapterErr := s.adapter.Close(ctx)
+	var adapterErr error
+	if s.adapter != nil {
+		adapterErr = s.adapter.Close(ctx)
+	}
 	var connectionErr error
 	if s.closeConnection != nil {
 		connectionErr = s.closeConnection()
@@ -31,13 +34,23 @@ func (s *connectionState) close(ctx context.Context) error {
 	return errors.Join(adapterErr, connectionErr)
 }
 
+// reconnectAttempt publishes one dial result to all callers waiting on done.
+type reconnectAttempt struct {
+	done  chan struct{}
+	state *connectionState
+	err   error
+}
+
 // reconnectingBackend rebuilds a RabbitMQ adapter after its connection closes.
 // It never retries a publish because the previous outcome may be unknown.
 type reconnectingBackend struct {
-	mu      sync.Mutex
-	factory func() (*connectionState, error)
-	current *connectionState
-	closed  bool
+	mu         sync.Mutex
+	factory    func() (*connectionState, error)
+	current    *connectionState
+	pending    *reconnectAttempt
+	retryAfter time.Time // Earliest next dial after a failure.
+	lastError  error
+	closed     bool
 }
 
 func newReconnectingBackend(factory func() (*connectionState, error)) (*reconnectingBackend, error) {
@@ -51,41 +64,80 @@ func newReconnectingBackend(factory func() (*connectionState, error)) (*reconnec
 	return &reconnectingBackend{factory: factory, current: state}, nil
 }
 
-func (b *reconnectingBackend) currentState() (*connectionState, error) {
+// currentState starts at most one dial. Each caller can abandon its own wait.
+func (b *reconnectingBackend) currentState(ctx context.Context) (*connectionState, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	b.mu.Lock()
 	if b.closed {
 		b.mu.Unlock()
 		return nil, mqv2.ErrClosed
 	}
-	if b.current != nil && (b.current.isClosed == nil || !b.current.isClosed()) {
-		state := b.current
+	if state := b.current; state != nil && (state.isClosed == nil || !state.isClosed()) {
 		b.mu.Unlock()
 		return state, nil
 	}
+	if time.Now().Before(b.retryAfter) {
+		err := b.lastError
+		b.mu.Unlock()
+		return nil, err
+	}
+	call := b.pending
+	if call == nil {
+		call = &reconnectAttempt{done: make(chan struct{})}
+		b.pending = call
+		go b.reconnect(call)
+	}
+	b.mu.Unlock()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-call.done:
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		return call.state, call.err
+	}
+}
+
+// reconnect owns the newly dialed connection until it installs it under the lock.
+// If Close won the race, Close already released the waiters and owns the old state.
+func (b *reconnectingBackend) reconnect(call *reconnectAttempt) {
 	fresh, err := b.factory()
 	if err != nil {
-		b.mu.Unlock()
-		return nil, fmt.Errorf("reconnect MQ: %w", err)
+		err = fmt.Errorf("reconnect MQ: %w", err)
+	} else if fresh == nil || fresh.adapter == nil {
+		err = errors.New("MQ connection factory returned no adapter")
 	}
-	if fresh == nil || fresh.adapter == nil {
-		b.mu.Unlock()
-		return nil, fmt.Errorf("MQ connection factory returned no adapter")
+
+	discard := fresh
+	b.mu.Lock()
+	if !b.closed {
+		if err == nil {
+			discard, b.current = b.current, fresh
+			call.state = fresh
+		} else {
+			b.retryAfter = time.Now().Add(time.Second)
+		}
+		b.lastError = err
+		call.err = err
+		b.pending = nil
+		close(call.done)
 	}
-	previous := b.current
-	b.current = fresh
 	b.mu.Unlock()
-	if previous != nil {
+
+	if discard != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		if err := previous.close(ctx); err != nil {
+		defer cancel()
+		if err := discard.close(ctx); err != nil {
 			slog.Warn("关闭旧 MQ 连接失败", "error", err)
 		}
-		cancel()
 	}
-	return fresh, nil
 }
 
 func (b *reconnectingBackend) Publish(ctx context.Context, msg mqv2.Message) error {
-	state, err := b.currentState()
+	state, err := b.currentState(ctx)
 	if err != nil {
 		return err
 	}
@@ -93,7 +145,7 @@ func (b *reconnectingBackend) Publish(ctx context.Context, msg mqv2.Message) err
 }
 
 func (b *reconnectingBackend) Prepare(ctx context.Context, sub mqv2.Subscription) error {
-	state, err := b.currentState()
+	state, err := b.currentState(ctx)
 	if err != nil {
 		return err
 	}
@@ -101,7 +153,7 @@ func (b *reconnectingBackend) Prepare(ctx context.Context, sub mqv2.Subscription
 }
 
 func (b *reconnectingBackend) Run(ctx context.Context, sub mqv2.Subscription, handler mqv2.Handler) error {
-	state, err := b.currentState()
+	state, err := b.currentState(ctx)
 	if err != nil {
 		return err
 	}
@@ -115,6 +167,11 @@ func (b *reconnectingBackend) Close(ctx context.Context) error {
 		return nil
 	}
 	b.closed = true
+	if b.pending != nil {
+		b.pending.err = mqv2.ErrClosed
+		close(b.pending.done)
+		b.pending = nil
+	}
 	state := b.current
 	b.current = nil
 	b.mu.Unlock()
