@@ -43,6 +43,29 @@ import (
 )
 ```
 
+5. 使用结构体字面量初始化多个字段时，左花括号后换行，每个字段独占一行并以逗号结尾，右花括号另起一行。字段值由 `gofmt` 对齐。此规则同样适用于赋值、函数传参和直接返回。
+
+```go
+return &App{
+	Config:          cfg,
+	lifetime:        owner,
+	Monitor:         owner.monitor,
+	Logger:          logger,
+	TxManager:       tx,
+	RedisMain:       clients.main,
+	RedisCache:      clients.cache,
+	MessageQueue:    queue,
+	Storage:         st,
+	GRPCClients:     outbound,
+	HandlerRegistry: routes,
+	HTTPServer:      httpServer,
+	HealthServer:    healthServer,
+	GRPCServer:      grpcServer,
+	WSServer:        wsServer,
+	EventServer:     consumer,
+}, nil
+```
+
 ## Go 代码注释
 
 - 重要常量、变量、结构体及其字段都必须有注释。说明它们的业务含义，并按需写明单位、取值范围或零值语义。例如，超时字段应说明单位以及设为零时的行为。
