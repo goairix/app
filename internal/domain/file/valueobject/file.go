@@ -59,12 +59,15 @@ func (f FileName) Validate() error {
 
 // NameIndex 生成文件名索引
 func (f FileName) NameIndex() string {
-	args := pinyin.Args{Style: pinyin.FirstLetter, Fallback: func(r rune, a pinyin.Args) []string {
-		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
-			return []string{}
-		}
-		return []string{strings.ToLower(string(r))}
-	}}
+	args := pinyin.Args{
+		Style: pinyin.FirstLetter,
+		Fallback: func(r rune, a pinyin.Args) []string {
+			if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+				return []string{}
+			}
+			return []string{strings.ToLower(string(r))}
+		},
+	}
 	list := pinyin.Pinyin(string(f), args)
 	if len(list) > 0 {
 		var p string

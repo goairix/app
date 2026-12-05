@@ -35,7 +35,14 @@ type Part struct {
 }
 
 // NewMultipartUpload 创建分片上传
-func NewMultipartUpload(fileName, path string, size uint64, mimeType, ext, uploadId string) *MultipartUpload {
+func NewMultipartUpload(
+	fileName string,
+	path string,
+	size uint64,
+	mimeType string,
+	ext string,
+	uploadId string,
+) *MultipartUpload {
 	m := &MultipartUpload{
 		FileName: fileName,
 		Path:     path,

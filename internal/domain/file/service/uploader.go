@@ -27,7 +27,13 @@ type UploaderDomainService interface {
 	// InitMultipartUpload 初始化分片上传
 	InitMultipartUpload(ctx context.Context, filename string, fileSize int64) (string, string, error)
 	// UploadPart 上传分片
-	UploadPart(ctx context.Context, path, uploadId string, partNumber int, file *multipart.FileHeader) (*model.Part, error)
+	UploadPart(
+		ctx context.Context,
+		path string,
+		uploadId string,
+		partNumber int,
+		file *multipart.FileHeader,
+	) (*model.Part, error)
 	// CompleteMultipartUpload 完成分片上传
 	CompleteMultipartUpload(ctx context.Context, mu *model.MultipartUpload, parts []model.Part) (*model.File, error)
 	// MultipartUploadStatus 分片上传状态
@@ -72,7 +78,8 @@ func (svc *uploaderDomainService) generateFilePath(ext string) (string, error) {
 	}
 
 	// 构建最终文件名（格式：时间戳_随机数.扩展名）
-	fileName := fmt.Sprintf("%d_%s%s",
+	fileName := fmt.Sprintf(
+		"%d_%s%s",
 		now.UnixNano(),
 		base64.RawURLEncoding.EncodeToString(randomBytes),
 		ext,
@@ -132,14 +139,24 @@ func (svc *uploaderDomainService) UploadFile(ctx context.Context, file *multipar
 		return nil, errors.ErrFileUploadFailed.Wrap(err)
 	}
 
-	f := model.NewFile(file.Filename, ext, filePath, mimeType, uint64(file.Size))
+	f := model.NewFile(
+		file.Filename,
+		ext,
+		filePath,
+		mimeType,
+		uint64(file.Size),
+	)
 	if err = f.Validate(); err != nil {
 		return nil, err
 	}
 	return f, nil
 }
 
-func (svc *uploaderDomainService) InitMultipartUpload(ctx context.Context, filename string, fileSize int64) (string, string, error) {
+func (svc *uploaderDomainService) InitMultipartUpload(
+	ctx context.Context,
+	filename string,
+	fileSize int64,
+) (string, string, error) {
 	ext := strings.ToLower(filepath.Ext(filename))
 	mimeType := svc.storage.TypeByExtension(filename)
 
@@ -166,7 +183,13 @@ func (svc *uploaderDomainService) InitMultipartUpload(ctx context.Context, filen
 	return uploadId, filePath, nil
 }
 
-func (svc *uploaderDomainService) UploadPart(ctx context.Context, path, uploadId string, partNumber int, file *multipart.FileHeader) (*model.Part, error) {
+func (svc *uploaderDomainService) UploadPart(
+	ctx context.Context,
+	path string,
+	uploadId string,
+	partNumber int,
+	file *multipart.FileHeader,
+) (*model.Part, error) {
 	src, err := file.Open()
 	if err != nil {
 		return nil, errors.ErrMultipartReadFailed.Wrap(err)
@@ -177,10 +200,18 @@ func (svc *uploaderDomainService) UploadPart(ctx context.Context, path, uploadId
 	if err != nil {
 		return nil, errors.ErrMultipartUploadFailed.Wrap(err)
 	}
-	return &model.Part{PartNumber: partNumber, ETag: etag, Size: file.Size}, nil
+	return &model.Part{
+		PartNumber: partNumber,
+		ETag:       etag,
+		Size:       file.Size,
+	}, nil
 }
 
-func (svc *uploaderDomainService) CompleteMultipartUpload(ctx context.Context, mu *model.MultipartUpload, parts []model.Part) (*model.File, error) {
+func (svc *uploaderDomainService) CompleteMultipartUpload(
+	ctx context.Context,
+	mu *model.MultipartUpload,
+	parts []model.Part,
+) (*model.File, error) {
 	var totalSize int64
 	for _, p := range parts {
 		totalSize += p.Size
@@ -196,7 +227,13 @@ func (svc *uploaderDomainService) CompleteMultipartUpload(ctx context.Context, m
 		return nil, errors.ErrMultipartCompleteFailed.Wrap(err)
 	}
 
-	f := model.NewFile(mu.FileName, mu.Ext, filePath, mu.MimeType, uint64(totalSize))
+	f := model.NewFile(
+		mu.FileName,
+		mu.Ext,
+		filePath,
+		mu.MimeType,
+		uint64(totalSize),
+	)
 	if err := f.Validate(); err != nil {
 		return nil, err
 	}
@@ -204,7 +241,10 @@ func (svc *uploaderDomainService) CompleteMultipartUpload(ctx context.Context, m
 	return f, nil
 }
 
-func (svc *uploaderDomainService) MultipartUploadStatus(ctx context.Context, mu *model.MultipartUpload) ([]model.Part, string, error) {
+func (svc *uploaderDomainService) MultipartUploadStatus(
+	ctx context.Context,
+	mu *model.MultipartUpload,
+) ([]model.Part, string, error) {
 	parts, err := svc.storage.ListUploadedParts(ctx, mu.Path, mu.UploadID)
 	if err != nil {
 		return nil, "", errors.ErrMultipartStatusFailed.Wrap(err)

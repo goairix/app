@@ -16,12 +16,22 @@ type FileUploaded struct {
 	FileSize uint64    `json:"file_size"`
 }
 
-func NewFileUploadedEvent(fileID uuid.UUID, fileName, filePath string, fileSize uint64) domainEvent.DomainEvent[FileUploaded] {
+func NewFileUploadedEvent(
+	fileID uuid.UUID,
+	fileName string,
+	filePath string,
+	fileSize uint64,
+) domainEvent.DomainEvent[FileUploaded] {
 	payload := FileUploaded{
 		FileID:   fileID,
 		FileName: fileName,
 		FilePath: filePath,
 		FileSize: fileSize,
 	}
-	return domainEvent.NewDomainEvent(FileUploadedEventType, fileID.String(), fileName, payload)
+	return domainEvent.NewDomainEvent(
+		FileUploadedEventType,
+		fileID.String(),
+		fileName,
+		payload,
+	)
 }

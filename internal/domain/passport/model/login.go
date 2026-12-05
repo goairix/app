@@ -1,8 +1,9 @@
 package model
 
 import (
-	"github.com/goairix/app/internal/domain/passport/valueobject"
 	"github.com/google/uuid"
+
+	"github.com/goairix/app/internal/domain/passport/valueobject"
 )
 
 // AdminLoginInfo 管理员登录信息

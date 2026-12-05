@@ -16,7 +16,15 @@ type FileDomainService interface {
 	// CheckFileNameAvailable 检查文件名是否可用(查重名)
 	CheckFileNameAvailable(ctx context.Context, name string, excludeId uuid.UUID) error
 	Info(ctx context.Context, id uuid.UUID) (*model.File, error)
-	List(ctx context.Context, mediaType valueobject.MediaType, keyword, orderBy, orderType string, page, pageSize int) ([]model.File, int64, error)
+	List(
+		ctx context.Context,
+		mediaType valueobject.MediaType,
+		keyword string,
+		orderBy string,
+		orderType string,
+		page int,
+		pageSize int,
+	) ([]model.File, int64, error)
 	Delete(ctx context.Context, id uuid.UUID, ids []uuid.UUID) error
 }
 
@@ -59,7 +67,15 @@ func (svc *fileDomainService) Info(ctx context.Context, id uuid.UUID) (*model.Fi
 	return file, nil
 }
 
-func (svc *fileDomainService) List(ctx context.Context, mediaType valueobject.MediaType, keyword, orderBy, orderType string, page, pageSize int) ([]model.File, int64, error) {
+func (svc *fileDomainService) List(
+	ctx context.Context,
+	mediaType valueobject.MediaType,
+	keyword string,
+	orderBy string,
+	orderType string,
+	page int,
+	pageSize int,
+) ([]model.File, int64, error) {
 	// 构建查询参数
 	query := repository.FileQuery{
 		MediaType: mediaType,

@@ -25,7 +25,13 @@ type File struct {
 }
 
 // NewFile 创建文件（不再依赖基础设施进行路径转换）
-func NewFile(name, ext, path, mimeType string, size uint64) *File {
+func NewFile(
+	name string,
+	ext string,
+	path string,
+	mimeType string,
+	size uint64,
+) *File {
 	fileName := valueobject.FileName(name)
 	return &File{
 		Name:      fileName,
@@ -74,7 +80,16 @@ func DetermineMediaType(ext, mimeType string) valueobject.MediaType {
 	}
 
 	// 压缩包类型
-	compressedExts := map[string]bool{"zip": true, "rar": true, "tar": true, "tgz": true, "tar.gz": true, "tbz2": true, "tbz": true, "gz": true}
+	compressedExts := map[string]bool{
+		"zip":    true,
+		"rar":    true,
+		"tar":    true,
+		"tgz":    true,
+		"tar.gz": true,
+		"tbz2":   true,
+		"tbz":    true,
+		"gz":     true,
+	}
 	if compressedExts[strings.ToLower(ext)] {
 		return valueobject.MediaTypeCompressed
 	}

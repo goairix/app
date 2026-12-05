@@ -27,10 +27,14 @@ func NewPermissionDomainService(adminRepository repository.AdminRepository) Perm
 
 func (svc *permissionDomainService) CreateAdmin(
 	ctx context.Context,
-	username,
-	password,
-	realName,
-	telephone,
+	username string,
+
+	password string,
+
+	realName string,
+
+	telephone string,
+
 	remark string,
 	status uint8,
 ) (*model.Admin, error) {
@@ -57,7 +61,14 @@ func (svc *permissionDomainService) CreateAdmin(
 		return nil, err
 	}
 
-	admin, err := model.NewAdmin(usernameVO, passwordVO, realName, telephoneVO, remark, sharedVO.BinaryStatusByUint(status))
+	admin, err := model.NewAdmin(
+		usernameVO,
+		passwordVO,
+		realName,
+		telephoneVO,
+		remark,
+		sharedVO.BinaryStatusByUint(status),
+	)
 	if err != nil {
 		return nil, err
 	}

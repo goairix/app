@@ -17,7 +17,14 @@ type UserDomainService interface {
 	FindByTelephone(ctx context.Context, telephone string) (*model.User, error)
 	FindByWxUnionId(ctx context.Context, wxUnionId string) (*model.User, error)
 	FindByOpenId(ctx context.Context, platform, openid string) (*model.User, error)
-	Create(ctx context.Context, telephone, unionId, wxMiniProgramOpenId, nickname, avatar string) (*model.User, error)
+	Create(
+		ctx context.Context,
+		telephone string,
+		unionId string,
+		wxMiniProgramOpenId string,
+		nickname string,
+		avatar string,
+	) (*model.User, error)
 }
 
 type userDomainService struct {
@@ -75,7 +82,14 @@ func (svc *userDomainService) FindByOpenId(ctx context.Context, platform, openid
 }
 
 // Create 构造新用户，调用方通过唯一索引约束的插入完成注册。
-func (svc *userDomainService) Create(ctx context.Context, telephone, unionId, wxMiniProgramOpenId, nickname, avatar string) (*model.User, error) {
+func (svc *userDomainService) Create(
+	ctx context.Context,
+	telephone string,
+	unionId string,
+	wxMiniProgramOpenId string,
+	nickname string,
+	avatar string,
+) (*model.User, error) {
 	telephoneVo, err := sharedVO.NewTelephone(telephone)
 	if err != nil {
 		return nil, err
@@ -90,7 +104,13 @@ func (svc *userDomainService) Create(ctx context.Context, telephone, unionId, wx
 		return nil, err
 	}
 
-	user, err := model.NewUser(telephoneVo, unionIdVo, wxMiniProgramOpenIdVo, avatarVo, nickname)
+	user, err := model.NewUser(
+		telephoneVo,
+		unionIdVo,
+		wxMiniProgramOpenIdVo,
+		avatarVo,
+		nickname,
+	)
 	if err != nil {
 		return nil, err
 	}

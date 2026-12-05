@@ -8,9 +8,18 @@ import (
 
 func TestAvatarReferenceWithoutStorage(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
-		{"  ", "static/avatar.png"},
-		{"  portraits/user.png ", "portraits/user.png"},
-		{" https://cdn.example/user.png ", "https://cdn.example/user.png"},
+		{
+			"  ",
+			"static/avatar.png",
+		},
+		{
+			"  portraits/user.png ",
+			"portraits/user.png",
+		},
+		{
+			" https://cdn.example/user.png ",
+			"https://cdn.example/user.png",
+		},
 	} {
 		avatar, err := NewAvatar(tc.input)
 		require.NoError(t, err)

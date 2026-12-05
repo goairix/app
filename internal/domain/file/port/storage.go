@@ -14,7 +14,13 @@ type FileStorage interface {
 	Upload(ctx context.Context, path string, r io.Reader, contentType string) error
 	InitMultipartUpload(ctx context.Context, path string, contentType string) (string, error)
 	AbortMultipartUpload(ctx context.Context, path, uploadId string) error
-	UploadPart(ctx context.Context, path, uploadId string, partNumber int, r io.Reader) (string, error)
+	UploadPart(
+		ctx context.Context,
+		path string,
+		uploadId string,
+		partNumber int,
+		r io.Reader,
+	) (string, error)
 	CompleteMultipartUpload(ctx context.Context, path, uploadId string, parts []model.Part) error
 	ListUploadedParts(ctx context.Context, path, uploadId string) ([]model.Part, error)
 

@@ -12,10 +12,26 @@ func TestBinaryStatusEncoding(t *testing.T) {
 		enabled bool
 		encoded uint8
 	}{
-		{0, false, 0},
-		{1, true, 1},
-		{2, true, 1},
-		{255, true, 1},
+		{
+			0,
+			false,
+			0,
+		},
+		{
+			1,
+			true,
+			1,
+		},
+		{
+			2,
+			true,
+			1,
+		},
+		{
+			255,
+			true,
+			1,
+		},
 	} {
 		status := BinaryStatusByUint(tc.raw)
 		require.Equal(t, tc.enabled, status.Bool())

@@ -93,7 +93,13 @@ func (e *DomainError) Format(s fmt.State, verb rune) {
 // formatVerbose 生成详细的错误信息，包括完整错误链（不含堆栈）
 func (e *DomainError) formatVerbose() string {
 	var builder strings.Builder
-	fmt.Fprintf(&builder, "DomainError{Domain: %q, Code: %q, Message: %q", e.Domain, e.Code, e.Message)
+	fmt.Fprintf(
+		&builder,
+		"DomainError{Domain: %q, Code: %q, Message: %q",
+		e.Domain,
+		e.Code,
+		e.Message,
+	)
 	// 如果有包装的错误，递归显示错误链
 	if e.Err != nil {
 		builder.WriteString(", Err: ")
@@ -155,7 +161,13 @@ func FormatErrorChain(err error) string {
 		var domainErr *DomainError
 		if errors.As(current, &domainErr) {
 			if domainErr.Domain != "" {
-				fmt.Fprintf(&result, "[%s:%s] %s", domainErr.Domain, domainErr.Code, domainErr.Message)
+				fmt.Fprintf(
+					&result,
+					"[%s:%s] %s",
+					domainErr.Domain,
+					domainErr.Code,
+					domainErr.Message,
+				)
 			} else {
 				fmt.Fprintf(&result, "[%s] %s", domainErr.Code, domainErr.Message)
 			}
