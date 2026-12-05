@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	wxredis "github.com/goairix/wx/core/cache/redis"
 	"github.com/goairix/wx/v2/miniapp"
 	"github.com/goairix/wx/v2/miniapp/auth"
 	"github.com/google/uuid"
@@ -13,7 +14,6 @@ import (
 
 	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
-	wxCache "github.com/goairix/app/internal/infrastructure/pkg/wx/cache"
 )
 
 // Login 复用微信 SDK 客户端，登录会话始终使用启动时选择的 Redis 和键前缀。
@@ -48,7 +48,7 @@ func (l *Login) miniProgram() (*miniapp.Client, error) {
 	}
 	client, err := miniapp.NewClient(
 		requested,
-		miniapp.WithCache(wxCache.NewRedis(l.client)),
+		miniapp.WithCache(wxredis.New(l.client)),
 	)
 	if err != nil {
 		return nil, err
