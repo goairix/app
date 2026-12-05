@@ -19,7 +19,10 @@ func TestConcurrentConfigPublication(t *testing.T) {
 		<-start
 		for i := 0; i < updates; i++ {
 			version := fmt.Sprint(i)
-			Publish(&Config{App: AppConfig{Name: version, Environment: version}})
+			Publish(&Config{App: AppConfig{
+				Name:        version,
+				Environment: version,
+			}})
 		}
 	}()
 	go func() {

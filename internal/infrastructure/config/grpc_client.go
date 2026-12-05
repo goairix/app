@@ -42,7 +42,8 @@ func (cfg *Config) ValidateGRPCTarget(name string) error {
 		}
 		// The registry stores names as a single etcd key segment.
 		service := target.ServiceName
-		if strings.TrimSpace(service) == "" || strings.Contains(service, "/") || service == "." || service == ".." {
+		if strings.TrimSpace(service) == "" || strings.Contains(service, "/") || service == "." ||
+			service == ".." {
 			return fmt.Errorf("%s.service_name must be a nonempty registry name", path)
 		}
 		if strings.Trim(cfg.Etcd.GRPC.Addr, " ,\t\r\n") == "" {

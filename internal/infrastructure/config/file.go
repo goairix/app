@@ -44,9 +44,18 @@ var UserFileAllow = struct {
 	Audio FileAllow
 	Video FileAllow
 }{
-	Image: FileAllow{AllowMimeType: []string{"png", "jpg", "jpeg", "gif"}, AllowCapacitySize: 5 * MB},
-	Audio: FileAllow{AllowMimeType: []string{"mp3", "wav", "flac", "mid", "mov", "m4a"}, AllowCapacitySize: 20 * MB},
-	Video: FileAllow{AllowMimeType: []string{"mp4", "mpg", "avi", "wmv", "mov", "flv", "rmvb", "3gp", "m4v", "mkv"}, AllowCapacitySize: 100 * MB},
+	Image: FileAllow{
+		AllowMimeType:     []string{"png", "jpg", "jpeg", "gif"},
+		AllowCapacitySize: 5 * MB,
+	},
+	Audio: FileAllow{
+		AllowMimeType:     []string{"mp3", "wav", "flac", "mid", "mov", "m4a"},
+		AllowCapacitySize: 20 * MB,
+	},
+	Video: FileAllow{
+		AllowMimeType:     []string{"mp4", "mpg", "avi", "wmv", "mov", "flv", "rmvb", "3gp", "m4v", "mkv"},
+		AllowCapacitySize: 100 * MB,
+	},
 }
 
 // AmsFileAllow 管理端上传限制
@@ -57,16 +66,46 @@ var AmsFileAllow = struct {
 	Document   FileAllow
 	Compressed FileAllow
 }{
-	Image:      FileAllow{AllowMimeType: []string{"png", "jpg", "jpeg", "gif", "bmp"}, AllowCapacitySize: 5 * MB},
-	Audio:      FileAllow{AllowMimeType: []string{"mp3", "wav", "flac", "mid", "mov", "m4a"}, AllowCapacitySize: 20 * MB},
-	Video:      FileAllow{AllowMimeType: []string{"mp4", "mpg", "avi", "wmv", "mov", "flv", "rmvb", "3gp", "m4v", "mkv"}, AllowCapacitySize: 2 * GB},
-	Document:   FileAllow{AllowMimeType: []string{"pdf", "docx", "doc", "xlsx", "xls", "pptx", "ppt", "cvs", "txt", "markdown", "html"}, AllowCapacitySize: 50 * MB},
-	Compressed: FileAllow{AllowMimeType: []string{"zip", "rar", "tar", "tar.gz", "gz", "tgz", "tbz2", "tbz"}, AllowCapacitySize: 500 * MB},
+	Image: FileAllow{
+		AllowMimeType:     []string{"png", "jpg", "jpeg", "gif", "bmp"},
+		AllowCapacitySize: 5 * MB,
+	},
+	Audio: FileAllow{
+		AllowMimeType:     []string{"mp3", "wav", "flac", "mid", "mov", "m4a"},
+		AllowCapacitySize: 20 * MB,
+	},
+	Video: FileAllow{
+		AllowMimeType:     []string{"mp4", "mpg", "avi", "wmv", "mov", "flv", "rmvb", "3gp", "m4v", "mkv"},
+		AllowCapacitySize: 2 * GB,
+	},
+	Document: FileAllow{
+		AllowMimeType: []string{
+			"pdf",
+			"docx",
+			"doc",
+			"xlsx",
+			"xls",
+			"pptx",
+			"ppt",
+			"cvs",
+			"txt",
+			"markdown",
+			"html",
+		},
+		AllowCapacitySize: 50 * MB,
+	},
+	Compressed: FileAllow{
+		AllowMimeType:     []string{"zip", "rar", "tar", "tar.gz", "gz", "tgz", "tbz2", "tbz"},
+		AllowCapacitySize: 500 * MB,
+	},
 }
 
 // AnonymousFileAllow 匿名用户上传限制
 var AnonymousFileAllow = struct {
 	File FileAllow
 }{
-	File: FileAllow{AllowMimeType: []string{"pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx"}, AllowCapacitySize: 20 * MB},
+	File: FileAllow{
+		AllowMimeType:     []string{"pdf", "doc", "docx", "ppt", "pptx", "xls", "xlsx"},
+		AllowCapacitySize: 20 * MB,
+	},
 }

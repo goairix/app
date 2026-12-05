@@ -15,9 +15,24 @@ func TestDatabasePoolDefaultsAndExplicitZero(t *testing.T) {
 		open, idle int
 		lifetime   time.Duration
 	}{
-		{"database: {driver: postgres}", 100, 10, time.Hour},
-		{"database: {max_open_conns: 0, max_idle_conns: 0, conn_max_lifetime: 0s}", 0, 0, 0},
-		{"database: {max_open_conns: 12, max_idle_conns: 3, conn_max_lifetime: 2m}", 12, 3, 2 * time.Minute},
+		{
+			"database: {driver: postgres}",
+			100,
+			10,
+			time.Hour,
+		},
+		{
+			"database: {max_open_conns: 0, max_idle_conns: 0, conn_max_lifetime: 0s}",
+			0,
+			0,
+			0,
+		},
+		{
+			"database: {max_open_conns: 12, max_idle_conns: 3, conn_max_lifetime: 2m}",
+			12,
+			3,
+			2 * time.Minute,
+		},
 	} {
 		v := viper.New()
 		v.SetConfigType("yaml")

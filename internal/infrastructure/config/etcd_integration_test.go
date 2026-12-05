@@ -51,11 +51,15 @@ func TestEtcdPublishesAppConfiguration(t *testing.T) {
 			t.Error(err)
 		}
 	}()
-	if r.SourcePath != key || Current() != r.Config || r.Config.App.Name != "" || r.Config.App.Environment != "first" {
+	if r.SourcePath != key || Current() != r.Config || r.Config.App.Name != "" ||
+		r.Config.App.Environment != "first" {
 		t.Fatal("initial remote merge or publication failed")
 	}
 	applied := make(chan struct{}, 1)
-	if err := r.Watch(t.Context(), func(cfg *Config) { Publish(cfg); applied <- struct{}{} }); err != nil {
+	if err := r.Watch(t.Context(), func(cfg *Config) {
+		Publish(cfg)
+		applied <- struct{}{}
+	}); err != nil {
 		t.Fatal(err)
 	}
 	command("put", key, "app: {name: updated}")

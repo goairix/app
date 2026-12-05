@@ -22,20 +22,63 @@ func TestDecodeAndValidateGRPCTargets(t *testing.T) {
 	require.Equal(t, "example-user.HelloService", cfg.GRPCClient.Targets["user"].ServiceName)
 	require.NoError(t, cfg.ValidateGRPCTarget("file"))
 	require.Equal(t, "[::1]:9000", cfg.GRPCClient.Targets["file"].Address)
-	require.ErrorContains(t, cfg.ValidateGRPCTarget("missing"), "grpc_client.targets.missing")
+	require.ErrorContains(
+		t,
+		cfg.ValidateGRPCTarget("missing"),
+		"grpc_client.targets.missing",
+	)
 	for _, tc := range []struct {
 		target GRPCTarget
 		field  string
 	}{
-		{GRPCTarget{}, "mode"},
-		{GRPCTarget{Mode: "fixed"}, "address"},
-		{GRPCTarget{Mode: "fixed", Address: "bad"}, "address"},
-		{GRPCTarget{Mode: "fixed", Address: "127.0.0.1:9000", ServiceName: "file"}, "service_name"},
-		{GRPCTarget{Mode: "discovery"}, "service_name"},
-		{GRPCTarget{Mode: "discovery", ServiceName: "bad/path"}, "service_name"},
-		{GRPCTarget{Mode: "discovery", Address: "host:9000", ServiceName: "file"}, "address"},
+		{
+			GRPCTarget{},
+			"mode",
+		},
+		{
+			GRPCTarget{Mode: "fixed"},
+			"address",
+		},
+		{
+			GRPCTarget{
+				Mode:    "fixed",
+				Address: "bad",
+			},
+			"address",
+		},
+		{
+			GRPCTarget{
+				Mode:        "fixed",
+				Address:     "127.0.0.1:9000",
+				ServiceName: "file",
+			},
+			"service_name",
+		},
+		{
+			GRPCTarget{Mode: "discovery"},
+			"service_name",
+		},
+		{
+			GRPCTarget{
+				Mode:        "discovery",
+				ServiceName: "bad/path",
+			},
+			"service_name",
+		},
+		{
+			GRPCTarget{
+				Mode:        "discovery",
+				Address:     "host:9000",
+				ServiceName: "file",
+			},
+			"address",
+		},
 	} {
 		cfg.GRPCClient.Targets["bad"] = tc.target
-		require.ErrorContains(t, cfg.ValidateGRPCTarget("bad"), "grpc_client.targets.bad."+tc.field)
+		require.ErrorContains(
+			t,
+			cfg.ValidateGRPCTarget("bad"),
+			"grpc_client.targets.bad."+tc.field,
+		)
 	}
 }

@@ -17,7 +17,12 @@ func TestComponentConfig(t *testing.T) {
 	require.Nil(t, cfg.Redis.Enabled)
 	require.Nil(t, cfg.Storage.Enabled)
 	v.SetConfigType("yaml")
-	require.NoError(t, v.ReadConfig(strings.NewReader("database: {enabled: true}\nredis: {enabled: false}\nstorage: {enabled: false}\nmonitor: {enabled: false}\nmessage_queue: {enabled: true, driver: memory}")))
+	const settings = `database: {enabled: true}
+redis: {enabled: false}
+storage: {enabled: false}
+monitor: {enabled: false}
+message_queue: {enabled: true, driver: memory}`
+	require.NoError(t, v.ReadConfig(strings.NewReader(settings)))
 	t.Setenv("DATABASE_ENABLED", "false")
 	t.Setenv("MQ_ENABLED", "false")
 	t.Setenv("SERVER_HTTP_ENABLED", "true")
