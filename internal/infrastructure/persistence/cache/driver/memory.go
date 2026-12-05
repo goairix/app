@@ -19,6 +19,8 @@ type Memory struct {
 	items    map[string]memoryItem
 	gcTicker *time.Ticker
 	gcStop   chan struct{}
+	done     chan struct{}
+	once     sync.Once
 }
 
 func NewMemoryCache() *Memory {
@@ -26,6 +28,7 @@ func NewMemoryCache() *Memory {
 		items:    make(map[string]memoryItem, 1024),
 		gcTicker: time.NewTicker(time.Minute),
 		gcStop:   make(chan struct{}),
+		done:     make(chan struct{}),
 	}
 	go mb.gc()
 	return mb
@@ -101,7 +104,12 @@ func (m *Memory) Incr(_ context.Context, key string) (int64, error) {
 	return cur, nil
 }
 
+// Close stops expiry scans before releasing the profile cache.
+func (m *Memory) Close() error { m.once.Do(func() { close(m.gcStop); <-m.done }); return nil }
+
 func (m *Memory) gc() {
+	defer close(m.done)
+	defer m.gcTicker.Stop()
 	for {
 		select {
 		case <-m.gcTicker.C:

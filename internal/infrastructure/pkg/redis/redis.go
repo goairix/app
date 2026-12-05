@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
+
 	"strings"
 
 	"github.com/redis/go-redis/v9"
@@ -86,35 +86,30 @@ func createSentinelClient(cfg config.RedisItem) (Client, error) {
 	return client, nil
 }
 
-func testConnection(client Client, name string) error {
-	pong, err := client.Ping(context.Background()).Result()
+// Open opens only the requested Redis role and verifies it before handing ownership to the caller.
+func Open(ctx context.Context, settings config.RedisItem) (Client, error) {
+	client, err := createRedisClient(settings)
 	if err != nil {
-		return fmt.Errorf("failed to ping %s redis: %w", name, err)
+		return nil, err
 	}
-	log.Printf("%s redis state: %s", name, pong)
-	return nil
+	if err := client.Ping(ctx).Err(); err != nil {
+		return nil, errors.Join(err, client.Close())
+	}
+	return client, nil
 }
 
+// Initialize explicitly opens the legacy standalone clients. App opens and owns each role separately.
 func Initialize(cfg *config.Config) (Client, error) {
-	main, err := createRedisClient(cfg.Redis.Main)
+	main, err := Open(context.Background(), cfg.Redis.Main)
 	if err != nil {
-		return nil, fmt.Errorf("create main redis client: %w", err)
+		return nil, err
 	}
-	cache, err := createRedisClient(cfg.Redis.Cache)
+	cached, err := Open(context.Background(), cfg.Redis.Cache)
 	if err != nil {
-		return nil, errors.Join(fmt.Errorf("create cache redis client: %w", err), main.Close())
+		return nil, errors.Join(err, main.Close())
 	}
-	if err := testConnection(main, "main"); err != nil {
-		return nil, errors.Join(err, main.Close(), cache.Close())
-	}
-	if err := testConnection(cache, "cache"); err != nil {
-		return nil, errors.Join(err, main.Close(), cache.Close())
-	}
-	mainClient, cacheClient = main, cache
-
-	log.Println("redis connections initialized successfully")
-
-	return mainClient, nil
+	mainClient, cacheClient = main, cached
+	return main, nil
 }
 
 // MainClient 获取主redis实例
