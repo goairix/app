@@ -21,7 +21,7 @@ require (
 	github.com/goairix/mq/observability/otel/v2 v2.0.0
 	github.com/goairix/mq/v2 v2.0.0
 	github.com/goairix/observability v0.1.2
-	github.com/goairix/rpc v0.3.2
+	github.com/goairix/rpc v0.3.3
 	github.com/goairix/wx/v2 v2.5.3
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/google/uuid v1.6.0
