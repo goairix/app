@@ -3,6 +3,7 @@ package sse
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -93,8 +94,13 @@ func TestWriter_WriteDataLines(t *testing.T) {
 	err := w.WriteDataLines(map[string]int{"a": 1, "b": 2})
 	assert.NoError(t, err)
 
-	expected := "data: {\"a\":1,\"b\":2}\n\n"
-	assert.Equal(t, expected, fr.Body.String())
+	frame := fr.Body.String()
+	payload, ok := strings.CutPrefix(frame, "data: ")
+	assert.True(t, ok)
+	payload, ok = strings.CutSuffix(payload, "\n\n")
+	assert.True(t, ok)
+	assert.NotContains(t, payload, "\n")
+	assert.JSONEq(t, `{"a":1,"b":2}`, payload)
 }
 
 func TestWriter_WriteRetry(t *testing.T) {
