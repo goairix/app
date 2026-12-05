@@ -45,7 +45,7 @@ func newClient(backend backend, closeConnection func() error, monitorEnabled boo
 }
 
 // Init creates the configured MQ v2 adapter, returning nil when the queue is disabled.
-func Init(cfg *config.Config) (*Client, error) {
+func Init(ctx context.Context, cfg *config.Config) (*Client, error) {
 	if cfg == nil {
 		return nil, errors.New("MQ configuration is nil")
 	}
@@ -66,7 +66,7 @@ func Init(cfg *config.Config) (*Client, error) {
 			return nil, err
 		}
 		// Redis clients dial lazily. Detect an unavailable broker before serving requests.
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		if err := redisClient.Ping(ctx).Err(); err != nil {
 			return nil, errors.Join(fmt.Errorf("connect Redis MQ: %w", err), redisClient.Close())
@@ -77,22 +77,7 @@ func Init(cfg *config.Config) (*Client, error) {
 		}
 		return newClient(adapter, redisClient.Close, monitorEnabled)
 	case "amqp":
-		adapter, err := newReconnectingBackend(func() (*connectionState, error) {
-			conn, err := newRabbitConnection(cfg)
-			if err != nil {
-				return nil, err
-			}
-			queue, err := rabbitadapter.New(conn, rabbitadapter.Options{Prefix: QueuePrefix})
-			if err != nil {
-				_ = conn.Close()
-				return nil, fmt.Errorf("create RabbitMQ adapter: %w", err)
-			}
-			return &connectionState{
-				adapter:         queue,
-				isClosed:        conn.IsClosed,
-				closeConnection: conn.Close,
-			}, nil
-		})
+		adapter, err := rabbitadapter.NewReconnecting(ctx, rabbitDialer(rabbitURL(cfg)), rabbitadapter.Options{Prefix: QueuePrefix})
 		if err != nil {
 			return nil, err
 		}

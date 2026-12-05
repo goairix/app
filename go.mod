@@ -19,7 +19,7 @@ require (
 	github.com/goairix/fs/driver/local/redis v0.1.0
 	github.com/goairix/gateway/sdk v0.3.0
 	github.com/goairix/mq/adapters/memory/v2 v2.0.0
-	github.com/goairix/mq/adapters/rabbitmq/v2 v2.0.0
+	github.com/goairix/mq/adapters/rabbitmq/v2 v2.1.0
 	github.com/goairix/mq/adapters/redis/v2 v2.0.0
 	github.com/goairix/mq/observability/otel/v2 v2.0.0
 	github.com/goairix/mq/v2 v2.0.0
@@ -40,7 +40,7 @@ require (
 	github.com/minio/minio-go/v7 v7.0.91
 	github.com/mozillazg/go-pinyin v0.21.0
 	github.com/pkg/errors v0.9.1
-	github.com/rabbitmq/amqp091-go v1.15.0
+	github.com/rabbitmq/amqp091-go v1.17.0
 	github.com/redis/go-redis/v9 v9.17.0
 	github.com/samber/lo v1.52.0
 	github.com/spf13/viper v1.21.0

@@ -1,6 +1,7 @@
 package mq
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/url"
@@ -16,10 +17,7 @@ func newRedisClient(cfg config.RedisItem) (redis.UniversalClient, error) {
 	if poolSize <= 0 {
 		poolSize = 100
 	}
-	minIdle := cfg.Pool.MinIdleConns
-	if minIdle < 0 {
-		minIdle = 0
-	}
+	minIdle := max(cfg.Pool.MinIdleConns, 0)
 	switch cfg.Mode {
 	case "", "standalone":
 		host := cfg.Host
@@ -91,13 +89,24 @@ func rabbitURL(cfg *config.Config) string {
 	return uri.String()
 }
 
-func newRabbitConnection(cfg *config.Config) (*amqp.Connection, error) {
-	conn, err := amqp.DialConfig(rabbitURL(cfg), amqp.Config{
-		Heartbeat: 30 * time.Second,
-		Dial:      amqp.DefaultDial(10 * time.Second),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("connect RabbitMQ: %w", err)
+// rabbitDialer 为每次重连创建专用连接，由 RabbitMQ 适配器统一关闭。
+func rabbitDialer(brokerURL string) func(context.Context) (*amqp.Connection, error) {
+	return func(ctx context.Context) (*amqp.Connection, error) {
+		var stop func() bool
+		conn, err := amqp.DialConfig(brokerURL, amqp.Config{
+			Heartbeat: 30 * time.Second,
+			Dial: func(network, addr string) (net.Conn, error) {
+				socket, err := new(net.Dialer).DialContext(ctx, network, addr)
+				if err == nil {
+					// TCP 连通后，取消仍需能中断 AMQP 握手。
+					stop = context.AfterFunc(ctx, func() { _ = socket.Close() })
+				}
+				return socket, err
+			},
+		})
+		if stop != nil {
+			stop()
+		}
+		return conn, err
 	}
-	return conn, nil
 }

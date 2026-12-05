@@ -86,11 +86,11 @@ func provideProfileCache(cfg *config.Config, tx transactions.TransactionManager,
 	return memory
 }
 
-func provideQueue(cfg *config.Config, req requirements, owner *lifetime) (*mq.Client, error) {
+func provideQueue(ctx context.Context, cfg *config.Config, req requirements, owner *lifetime) (*mq.Client, error) {
 	if !req.queue {
 		return nil, nil
 	}
-	queue, err := provider.ProvideMessageQueue(cfg)
+	queue, err := provider.ProvideMessageQueue(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("message_queue: %w", err)
 	}

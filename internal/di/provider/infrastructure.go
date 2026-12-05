@@ -52,8 +52,8 @@ func ProvideDB(ctx context.Context, cfg *config.Config) (transactions.Transactio
 }
 
 // ProvideMessageQueue 提供消息队列
-func ProvideMessageQueue(cfg *config.Config) (*mq.Client, error) {
-	return mq.Init(cfg)
+func ProvideMessageQueue(ctx context.Context, cfg *config.Config) (*mq.Client, error) {
+	return mq.Init(ctx, cfg)
 }
 
 // ProvideEventBus 提供事件总线

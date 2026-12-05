@@ -47,7 +47,7 @@ func initApp(ctx context.Context, cfg *config.Config, targets []string, owner *l
 	if err != nil {
 		return nil, err
 	}
-	client, err := provideQueue(cfg, diRequirements, owner)
+	client, err := provideQueue(ctx, cfg, diRequirements, owner)
 	if err != nil {
 		return nil, err
 	}

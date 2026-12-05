@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,12 +15,13 @@ import (
 	mqv2 "github.com/goairix/mq/v2"
 	amqp "github.com/rabbitmq/amqp091-go"
 	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 )
 
 func TestDisabledQueueHasNoAdapter(t *testing.T) {
 	for _, driver := range []string{"", "memory", "amqp", "redis"} {
-		client, err := Init(&config.Config{MessageQueue: config.MessageQueue{Driver: driver}})
+		client, err := Init(t.Context(), &config.Config{MessageQueue: config.MessageQueue{Driver: driver}})
 		if err != nil || client != nil {
 			t.Fatalf("disabled MQ driver %q returned %T, %v", driver, client, err)
 		}
@@ -62,7 +63,7 @@ func TestEnabledQueueRoundTrip(t *testing.T) {
 
 func testRoundTrip(t *testing.T, cfg *config.Config) {
 	t.Helper()
-	client, err := Init(cfg)
+	client, err := Init(t.Context(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,14 +113,14 @@ func testRoundTrip(t *testing.T, cfg *config.Config) {
 }
 
 func TestEnabledQueueRejectsUnknownDriver(t *testing.T) {
-	_, err := Init(&config.Config{MessageQueue: config.MessageQueue{Enabled: true, Driver: "unknown"}})
+	_, err := Init(t.Context(), &config.Config{MessageQueue: config.MessageQueue{Enabled: true, Driver: "unknown"}})
 	if err == nil {
 		t.Fatal("unknown MQ driver should fail initialization")
 	}
 }
 
 func TestClientPropagatesTraceContext(t *testing.T) {
-	client, err := Init(&config.Config{MessageQueue: config.MessageQueue{Enabled: true, Driver: "memory"}})
+	client, err := Init(t.Context(), &config.Config{MessageQueue: config.MessageQueue{Enabled: true, Driver: "memory"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -164,61 +165,41 @@ func TestClientPropagatesTraceContext(t *testing.T) {
 	}
 }
 
-type reconnectTestBackend struct {
-	dead  atomic.Bool
-	fail  bool
-	calls atomic.Int32
-}
-
-func (b *reconnectTestBackend) Publish(context.Context, mqv2.Message) error {
-	b.calls.Add(1)
-	if b.fail {
-		b.dead.Store(true)
-		return errors.New("connection lost")
-	}
-	return nil
-}
-
-func (b *reconnectTestBackend) Run(ctx context.Context, _ mqv2.Subscription, _ mqv2.Handler) error {
-	<-ctx.Done()
-	return ctx.Err()
-}
-
-func (b *reconnectTestBackend) Prepare(context.Context, mqv2.Subscription) error { return nil }
-
-func (b *reconnectTestBackend) Close(context.Context) error { return nil }
-
-func TestReconnectDoesNotRepublishUnknownOutcome(t *testing.T) {
-	first := &reconnectTestBackend{fail: true}
-	second := &reconnectTestBackend{}
-	attempts := 0
-	queue, err := newReconnectingBackend(func() (*connectionState, error) {
-		attempts++
-		backend := second
-		if attempts == 1 {
-			backend = first
+func TestCancelRabbitStartupClosesHandshake(t *testing.T) {
+	listener, err := net.ListenTCP("tcp", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1)})
+	require.NoError(t, err)
+	defer func() { _ = listener.Close() }()
+	deadline := time.Now().Add(3 * time.Second)
+	require.NoError(t, listener.SetDeadline(deadline))
+	cfg := &config.Config{MessageQueue: config.MessageQueue{Enabled: true, Driver: "amqp"}}
+	cfg.MessageQueue.Amqp.Host, cfg.MessageQueue.Amqp.Port, err = net.SplitHostPort(listener.Addr().String())
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		client, err := Init(ctx, cfg)
+		if client != nil {
+			_ = client.Close(ctx)
 		}
-		return &connectionState{adapter: backend, isClosed: backend.dead.Load}, nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = queue.Close(context.Background()) })
-	msg, err := mqv2.NewMessage("test.event", []byte("payload"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := queue.Publish(context.Background(), msg); err == nil {
-		t.Fatal("first publish should report uncertain result")
-	}
-	if first.calls.Load() != 1 || second.calls.Load() != 0 {
-		t.Fatal("failed publish was automatically retried")
-	}
-	if err := queue.Publish(context.Background(), msg); err != nil {
-		t.Fatal(err)
-	}
-	if attempts != 2 || second.calls.Load() != 1 {
-		t.Fatalf("reconnect attempts=%d, second publishes=%d", attempts, second.calls.Load())
+		done <- err
+	}()
+	socket, err := listener.Accept()
+	require.NoError(t, err)
+	defer func() { _ = socket.Close() }()
+	require.NoError(t, socket.SetReadDeadline(deadline))
+	// 等客户端发出 AMQP 协议头，再取消正在等待 broker 响应的握手。
+	var header [8]byte
+	_, err = io.ReadFull(socket, header[:])
+	require.NoError(t, err)
+	cancel()
+	_, err = socket.Read(header[:])
+	require.ErrorIs(t, err, io.EOF)
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+	case <-time.After(time.Second):
+		t.Fatal("MQ initialization did not return after cancellation")
 	}
 }
 
@@ -243,7 +224,7 @@ func TestRedisMQReportsConnectionFailureAtStartup(t *testing.T) {
 	cfg := &config.Config{MessageQueue: config.MessageQueue{Enabled: true, Driver: "redis"}}
 	cfg.Redis.MQ = config.RedisItem{Host: "127.0.0.1", Port: "invalid-redis-mq-test-port"}
 	cfg.Redis.MQ.Pool.MaxRetries = -1
-	client, err := Init(cfg)
+	client, err := Init(t.Context(), cfg)
 	if client != nil {
 		_ = client.Close(t.Context())
 		t.Fatal("Redis MQ started without a working connection")
