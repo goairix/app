@@ -8,6 +8,7 @@ import (
 
 	"github.com/pkg/errors"
 	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
 	gormLogger "gorm.io/gorm/logger"
 
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
@@ -88,48 +89,33 @@ func (l *GormLogger) Trace(ctx context.Context, begin time.Time, fc func() (stri
 		return
 	}
 	duration := time.Since(begin).Milliseconds()
+	var level zapcore.Level
+	var prefix string
+	switch {
+	case err != nil && !errors.Is(err, gormLogger.ErrRecordNotFound):
+		level, prefix = zap.ErrorLevel, "SQL ERROR: "
+	case duration > l.SlowThreshold.Milliseconds():
+		level, prefix = zap.WarnLevel, "SQL SLOW: "
+	case l.LogLevel == gormLogger.Info:
+		level, prefix = zap.DebugLevel, "SQL DEBUG: "
+	default:
+		return
+	}
+	if !l._zapLogger.Core().Enabled(level) {
+		return
+	}
+
+	// GORM 展开 SQL 和调用栈都有开销，只为实际启用的日志级别计算。
 	sql, rows := fc()
 	_, file, line, _ := runtime.Caller(3)
-
-	traceFields := logger.TraceFields(ctx)
-
-	if err != nil && !errors.Is(err, gormLogger.ErrRecordNotFound) {
-		// 错误日志
-		fields := []zap.Field{
-			zap.Any("error", err),
-			zap.Any("stack_file", fmt.Sprintf("%s:%d", file, line)),
-			zap.Any("rows", rows),
-			zap.Any("duration", fmt.Sprintf("%dms", duration)),
-		}
-		fields = append(fields, traceFields...)
-		l._zapLogger.Error(
-			fmt.Sprintf("SQL ERROR: %s", sql),
-			fields...,
-		)
-	} else {
-		// 慢查询日志
-		if duration > l.SlowThreshold.Milliseconds() {
-			fields := []zap.Field{
-				zap.Any("stack_file", fmt.Sprintf("%s:%d", file, line)),
-				zap.Any("rows", rows),
-				zap.Any("duration", fmt.Sprintf("%dms", duration)),
-			}
-			fields = append(fields, traceFields...)
-			l._zapLogger.Warn(
-				fmt.Sprintf("SQL SLOW: %s", sql),
-				fields...,
-			)
-		} else if l.LogLevel == gormLogger.Info {
-			fields := []zap.Field{
-				zap.Any("stack_file", fmt.Sprintf("%s:%d", file, line)),
-				zap.Any("rows", rows),
-				zap.Any("duration", fmt.Sprintf("%dms", duration)),
-			}
-			fields = append(fields, traceFields...)
-			l._zapLogger.Debug(
-				fmt.Sprintf("SQL DEBUG: %s", sql),
-				fields...,
-			)
-		}
+	fields := []zap.Field{
+		zap.String("stack_file", fmt.Sprintf("%s:%d", file, line)),
+		zap.Int64("rows", rows),
+		zap.String("duration", fmt.Sprintf("%dms", duration)),
 	}
+	if level == zap.ErrorLevel {
+		fields = append(fields, zap.Error(err))
+	}
+	fields = append(fields, logger.TraceFields(ctx)...)
+	l._zapLogger.Log(level, prefix+sql, fields...)
 }
