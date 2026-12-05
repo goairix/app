@@ -37,7 +37,7 @@ func (c Crypto) Value() (driver.Value, error) {
 	return base64.StdEncoding.EncodeToString(buf.Bytes()), nil
 }
 
-func (c *Crypto) Scan(v interface{}) error {
+func (c *Crypto) Scan(v any) error {
 	if v == nil {
 		return nil
 	}

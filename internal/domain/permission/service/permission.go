@@ -12,7 +12,7 @@ import (
 )
 
 // PermissionDomainService 管理权限领域服务
-type PermissionDomainService interface{}
+type PermissionDomainService any
 
 type permissionDomainService struct {
 	baseTraceSpanName string

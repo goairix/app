@@ -18,7 +18,7 @@ type logger struct {
 
 type Field struct {
 	Key   string
-	Value interface{}
+	Value any
 }
 
 // ErrorField 错误堆栈
@@ -26,7 +26,7 @@ func ErrorField(err error) Field {
 	return Field{Key: "error_field", Value: err}
 }
 
-func AddField(key string, value interface{}) Field {
+func AddField(key string, value any) Field {
 	return Field{Key: key, Value: value}
 }
 
@@ -79,8 +79,8 @@ func TraceFields(ctx context.Context) []zap.Field {
 }
 
 // fieldsToArgs 将 Field 切片转为适合标准库日志输出的参数
-func fieldsToArgs(fields []Field) []interface{} {
-	args := make([]interface{}, 0, len(fields)*2)
+func fieldsToArgs(fields []Field) []any {
+	args := make([]any, 0, len(fields)*2)
 	for _, f := range fields {
 		args = append(args, f.Key, f.Value)
 	}

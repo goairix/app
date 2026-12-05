@@ -116,7 +116,7 @@ func (tts *TTS) Wait(ch chan bool, onCompleted func(reader io.Reader), onFailed 
 	}
 }
 
-func (tts *TTS) params(param interface{}) (*userParam, error) {
+func (tts *TTS) params(param any) (*userParam, error) {
 	p, ok := param.(*userParam)
 	if !ok {
 		return nil, errors.New("invalid params")
@@ -125,7 +125,7 @@ func (tts *TTS) params(param interface{}) (*userParam, error) {
 }
 
 // onTaskFailed 任务失败事件回调
-func (tts *TTS) onTaskFailed(text string, param interface{}) {
+func (tts *TTS) onTaskFailed(text string, param any) {
 	// p, err := tts.params(param)
 	// if err != nil {
 	//	log.Println(err)
@@ -136,7 +136,7 @@ func (tts *TTS) onTaskFailed(text string, param interface{}) {
 }
 
 // onSynthesisResult 音频流回调
-func (tts *TTS) onSynthesisResult(data []byte, param interface{}) {
+func (tts *TTS) onSynthesisResult(data []byte, param any) {
 	p, err := tts.params(param)
 	if err != nil {
 		log.Println(err)
@@ -146,7 +146,7 @@ func (tts *TTS) onSynthesisResult(data []byte, param interface{}) {
 }
 
 // onCompleted 完成事件回调
-func (tts *TTS) onCompleted(text string, param interface{}) {
+func (tts *TTS) onCompleted(text string, param any) {
 	// p, err := tts.params(param)
 	// if err != nil {
 	//	log.Println(err)
@@ -157,7 +157,7 @@ func (tts *TTS) onCompleted(text string, param interface{}) {
 }
 
 // onClose 关闭链接事件回调
-func (tts *TTS) onClose(param interface{}) {
+func (tts *TTS) onClose(param any) {
 	// p, err := tts.params(param)
 	// if err != nil {
 	//	log.Println(err)

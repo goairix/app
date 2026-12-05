@@ -54,6 +54,7 @@ init: install-hooks
 proto-gen:
 	@echo "Generating protobuf code..."
 	@cd api && buf generate
+	@find api/generated/go -name '*_grpc.pb.go' -exec gofmt -w -r 'interface{} -> any' {} +
 
 # 检查protobuf代码规范
 proto-lint:

@@ -94,7 +94,7 @@ func (c *MemoryCache) gc() {
 }
 
 func (c *MemoryCache) clearExpired() {
-	c.items.Range(func(k, v interface{}) bool {
+	c.items.Range(func(k, v any) bool {
 		cacheItem := v.(*item)
 		if cacheItem.isExpire() {
 			c.items.Delete(k)

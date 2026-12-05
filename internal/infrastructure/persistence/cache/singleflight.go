@@ -11,7 +11,7 @@ type SFGroup[T any] struct {
 }
 
 func (s *SFGroup[T]) Do(ctx context.Context, key string, fn func() (T, error)) (T, error) {
-	v, err, _ := s.g.Do(key, func() (interface{}, error) {
+	v, err, _ := s.g.Do(key, func() (any, error) {
 		return fn()
 	})
 	if err != nil {

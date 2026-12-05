@@ -38,7 +38,7 @@ func (l *GormLogger) LogMode(level gormLogger.LogLevel) gormLogger.Interface {
 	}
 }
 
-func (l *GormLogger) Info(ctx context.Context, msg string, data ...interface{}) {
+func (l *GormLogger) Info(ctx context.Context, msg string, data ...any) {
 	if l.LogLevel >= gormLogger.Info {
 		var fields []logger.Field
 		if len(data)%2 == 0 {
@@ -53,7 +53,7 @@ func (l *GormLogger) Info(ctx context.Context, msg string, data ...interface{}) 
 	}
 }
 
-func (l *GormLogger) Warn(ctx context.Context, msg string, data ...interface{}) {
+func (l *GormLogger) Warn(ctx context.Context, msg string, data ...any) {
 	if l.LogLevel >= gormLogger.Warn {
 		var fields []logger.Field
 		if len(data)%2 == 0 {
@@ -68,7 +68,7 @@ func (l *GormLogger) Warn(ctx context.Context, msg string, data ...interface{}) 
 	}
 }
 
-func (l *GormLogger) Error(ctx context.Context, msg string, data ...interface{}) {
+func (l *GormLogger) Error(ctx context.Context, msg string, data ...any) {
 	if l.LogLevel >= gormLogger.Error {
 		var fields []logger.Field
 		if len(data)%2 == 0 {

@@ -93,7 +93,7 @@ func RegisterMetadataServiceServer(s grpc.ServiceRegistrar, srv MetadataServiceS
 	s.RegisterService(&MetadataService_ServiceDesc, srv)
 }
 
-func _MetadataService_Metadata_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _MetadataService_Metadata_Handler(srv any, ctx context.Context, dec func(any) error, interceptor grpc.UnaryServerInterceptor) (any, error) {
 	in := new(MetadataRequest)
 	if err := dec(in); err != nil {
 		return nil, err
@@ -105,7 +105,7 @@ func _MetadataService_Metadata_Handler(srv interface{}, ctx context.Context, dec
 		Server:     srv,
 		FullMethod: MetadataService_Metadata_FullMethodName,
 	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+	handler := func(ctx context.Context, req any) (any, error) {
 		return srv.(MetadataServiceServer).Metadata(ctx, req.(*MetadataRequest))
 	}
 	return interceptor(ctx, in, info, handler)

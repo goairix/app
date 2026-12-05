@@ -7,7 +7,7 @@ import (
 )
 
 // IfaceConvertString 接口转换为字符串
-func IfaceConvertString(data interface{}) string {
+func IfaceConvertString(data any) string {
 	var value string
 	switch t := data.(type) {
 	case string:
@@ -48,7 +48,7 @@ func IfaceConvertString(data interface{}) string {
 }
 
 // IfaceConvertInt64 接口类型转换为int64
-func IfaceConvertInt64(data interface{}) int64 {
+func IfaceConvertInt64(data any) int64 {
 	var value int64
 	switch t := data.(type) {
 	case string:
@@ -87,7 +87,7 @@ func IfaceConvertInt64(data interface{}) int64 {
 }
 
 // IfaceConvertUint64 接口类型转换为uint64
-func IfaceConvertUint64(data interface{}) uint64 {
+func IfaceConvertUint64(data any) uint64 {
 	var value uint64
 	switch t := data.(type) {
 	case string:

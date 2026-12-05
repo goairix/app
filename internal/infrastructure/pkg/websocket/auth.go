@@ -12,14 +12,14 @@ import (
 
 type Authenticator interface {
 	// Authenticate 验证请求是否合法，第一个返回值为用户 id，第二个返回值为错误
-	Authenticate(r *http.Request) (map[string]interface{}, error)
+	Authenticate(r *http.Request) (map[string]any, error)
 }
 
 var _ Authenticator = &JWTAuthenticator{}
 
 type JWTAuthenticator struct{}
 
-func (jwt *JWTAuthenticator) Authenticate(r *http.Request) (map[string]interface{}, error) {
+func (jwt *JWTAuthenticator) Authenticate(r *http.Request) (map[string]any, error) {
 	authHeader := r.Header.Get("Authorization")
 	if authHeader == "" {
 		authHeader = r.URL.Query().Get("token")
@@ -33,7 +33,7 @@ func (jwt *JWTAuthenticator) Authenticate(r *http.Request) (map[string]interface
 			return nil, fmt.Errorf("token无效")
 		}
 
-		return map[string]interface{}{
+		return map[string]any{
 			"user_type":     tokens[1],
 			"user_id":       tokens[2],
 			"platform_type": tokens[3],

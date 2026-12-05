@@ -57,7 +57,7 @@ func (t JSONTime) Value() (driver.Value, error) {
 }
 
 // Scan valueOf time.Time
-func (t *JSONTime) Scan(v interface{}) error {
+func (t *JSONTime) Scan(v any) error {
 	value, ok := v.(time.Time)
 	if ok {
 		*t = JSONTime{Time: value}
@@ -103,7 +103,7 @@ func (t JSONDate) Value() (driver.Value, error) {
 }
 
 // Scan valueOf time.Time
-func (t *JSONDate) Scan(v interface{}) error {
+func (t *JSONDate) Scan(v any) error {
 	value, ok := v.(time.Time)
 	if ok {
 		*t = JSONDate{Time: value}
@@ -164,7 +164,7 @@ func (t TimeOnly) Value() (driver.Value, error) {
 }
 
 // Scan 实现 sql.Scanner 接口
-func (t *TimeOnly) Scan(value interface{}) error {
+func (t *TimeOnly) Scan(value any) error {
 	if value == nil {
 		return nil
 	}

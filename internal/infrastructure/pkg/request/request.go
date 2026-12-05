@@ -194,7 +194,7 @@ func StreamRequest(requestUrl, method string, body io.Reader, fn func([]byte) er
 }
 
 // JsonRequest json请求
-func JsonRequest(requestUrl, method string, data map[string]interface{}, opts ...Option) ([]byte, int, error) {
+func JsonRequest(requestUrl, method string, data map[string]any, opts ...Option) ([]byte, int, error) {
 	dataBytes, _ := sonic.Marshal(data)
 	opts = append(opts, WithHeader("Content-Type", "application/json; charset=utf-8"))
 	return request(requestUrl, method, bytes.NewReader(dataBytes), opts...)

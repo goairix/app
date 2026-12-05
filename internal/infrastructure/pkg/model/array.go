@@ -12,7 +12,7 @@ func (a Array[T]) Value() (driver.Value, error) {
 	return sonic.Marshal(a)
 }
 
-func (a *Array[T]) Scan(v interface{}) error {
+func (a *Array[T]) Scan(v any) error {
 	return sonic.Unmarshal(v.([]byte), a)
 }
 

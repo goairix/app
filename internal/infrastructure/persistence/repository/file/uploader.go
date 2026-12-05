@@ -57,7 +57,7 @@ func (repo *uploaderRepository) FindMultipartUploadByUploadId(ctx context.Contex
 func (repo *uploaderRepository) MultipartUploadStatus(ctx context.Context, uploadId string, status uint8) error {
 	if err := repo.txManager.GetTx(ctx).Model(&file.MultipartUpload{}).
 		Where("upload_id=?", uploadId).
-		Updates(map[string]interface{}{
+		Updates(map[string]any{
 			"status": status,
 		}).Error; err != nil {
 		return err

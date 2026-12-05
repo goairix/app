@@ -31,7 +31,7 @@ import (
 type PassportApplicationService interface {
 	Login(ctx context.Context, cmd *command.LoginCommand) (*response.LoginResponse, error)
 	RefreshToken(ctx context.Context, refreshToken string) (*response.LoginResponse, error)
-	VerifyToken(ctx context.Context, cmd *command.VerifyTokenCommand) (map[string]interface{}, error)
+	VerifyToken(ctx context.Context, cmd *command.VerifyTokenCommand) (map[string]any, error)
 }
 
 type passportApplicationService struct {
@@ -58,8 +58,8 @@ func (svc *passportApplicationService) Login(ctx context.Context, cmd *command.L
 	spanCtx, span := trace.Tracer().Start(ctx, svc.baseTraceSpanName+".Login")
 	defer span.End()
 
-	var data map[string]interface{}
-	var attach map[string]interface{}
+	var data map[string]any
+	var attach map[string]any
 
 	switch cmd.UserType {
 	case "user": // 用户登录
@@ -74,11 +74,11 @@ func (svc *passportApplicationService) Login(ctx context.Context, cmd *command.L
 			return &response.LoginResponse{Registered: false}, nil
 		}
 
-		data = map[string]interface{}{
+		data = map[string]any{
 			"user_id":       info.UserId.String(),
 			"platform_type": info.PlatformType.String(),
 		}
-		attach = map[string]interface{}{
+		attach = map[string]any{
 			"nickname": info.Telephone,
 			"avatar":   info.Avatar,
 		}
@@ -92,10 +92,10 @@ func (svc *passportApplicationService) Login(ctx context.Context, cmd *command.L
 			return nil, passportErrors.ErrLoginFailed
 		}
 
-		data = map[string]interface{}{
+		data = map[string]any{
 			"admin_id": info.AdminID,
 		}
-		attach = map[string]interface{}{
+		attach = map[string]any{
 			"username":    info.Username,
 			"is_super":    info.IsSuper,
 			"permissions": info.Permissions,
@@ -134,8 +134,8 @@ func (svc *passportApplicationService) RefreshToken(ctx context.Context, refresh
 		return nil, passportErrors.ErrBizTokenCannotUsedForRefreshToken
 	}
 
-	var data map[string]interface{}
-	var attach map[string]interface{}
+	var data map[string]any
+	var attach map[string]any
 
 	userType := claims["user_type"].(string)
 	switch userType {
@@ -159,7 +159,7 @@ func (svc *passportApplicationService) RefreshToken(ctx context.Context, refresh
 			return nil, userErrors.ErrUserDisabled
 		}
 
-		data = map[string]interface{}{
+		data = map[string]any{
 			"platform_type": platformType,
 			"user_id":       userId,
 		}
@@ -186,7 +186,7 @@ func (svc *passportApplicationService) RefreshToken(ctx context.Context, refresh
 	}, nil
 }
 
-func (svc *passportApplicationService) VerifyToken(ctx context.Context, cmd *command.VerifyTokenCommand) (map[string]interface{}, error) {
+func (svc *passportApplicationService) VerifyToken(ctx context.Context, cmd *command.VerifyTokenCommand) (map[string]any, error) {
 	spanCtx, span := trace.Tracer().Start(ctx, svc.baseTraceSpanName+".VerifyToken")
 	defer span.End()
 
@@ -200,7 +200,7 @@ func (svc *passportApplicationService) VerifyToken(ctx context.Context, cmd *com
 		return nil, passportErrors.ErrRefreshTokenCannotUsedForBizToken
 	}
 
-	var data map[string]interface{}
+	var data map[string]any
 
 	userType := claims["user_type"].(string)
 	if userType != cmd.UserType {
@@ -227,7 +227,7 @@ func (svc *passportApplicationService) VerifyToken(ctx context.Context, cmd *com
 			return nil, userErrors.ErrUserDisabled
 		}
 
-		data = map[string]interface{}{
+		data = map[string]any{
 			"platform_type": platformType,
 			"user_id":       userId,
 		}

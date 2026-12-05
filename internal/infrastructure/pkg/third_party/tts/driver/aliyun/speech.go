@@ -278,7 +278,7 @@ func (s *Speech) GetInitCompleteChan() chan struct{} {
 
 // 回调函数
 
-func (s *Speech) onTaskFailed(text string, param interface{}) {
+func (s *Speech) onTaskFailed(text string, param any) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -293,7 +293,7 @@ func (s *Speech) onTaskFailed(text string, param interface{}) {
 	}
 }
 
-func (s *Speech) onStarted(text string, param interface{}) {
+func (s *Speech) onStarted(text string, param any) {
 	// 识别已启动
 	s.logger.Printf("Recognition started: %s", text)
 
@@ -305,7 +305,7 @@ func (s *Speech) onStarted(text string, param interface{}) {
 	}
 }
 
-func (s *Speech) onResultChanged(text string, param interface{}) {
+func (s *Speech) onResultChanged(text string, param any) {
 	// 中间结果
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -330,7 +330,7 @@ func (s *Speech) onResultChanged(text string, param interface{}) {
 	}
 }
 
-func (s *Speech) onCompleted(text string, param interface{}) {
+func (s *Speech) onCompleted(text string, param any) {
 	// 最终结果
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -355,7 +355,7 @@ func (s *Speech) onCompleted(text string, param interface{}) {
 	}
 }
 
-func (s *Speech) onClose(param interface{}) {
+func (s *Speech) onClose(param any) {
 	// 连接关闭，关闭通道
 	s.mutex.Lock()
 	defer s.mutex.Unlock()

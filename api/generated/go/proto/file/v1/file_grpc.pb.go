@@ -148,7 +148,7 @@ func RegisterFileServiceServer(s grpc.ServiceRegistrar, srv FileServiceServer) {
 	s.RegisterService(&FileService_ServiceDesc, srv)
 }
 
-func _FileService_Metadata_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _FileService_Metadata_Handler(srv any, ctx context.Context, dec func(any) error, interceptor grpc.UnaryServerInterceptor) (any, error) {
 	in := new(v1.MetadataRequest)
 	if err := dec(in); err != nil {
 		return nil, err
@@ -160,13 +160,13 @@ func _FileService_Metadata_Handler(srv interface{}, ctx context.Context, dec fun
 		Server:     srv,
 		FullMethod: FileService_Metadata_FullMethodName,
 	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+	handler := func(ctx context.Context, req any) (any, error) {
 		return srv.(FileServiceServer).Metadata(ctx, req.(*v1.MetadataRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _FileService_FileInfo_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _FileService_FileInfo_Handler(srv any, ctx context.Context, dec func(any) error, interceptor grpc.UnaryServerInterceptor) (any, error) {
 	in := new(FileInfoRequest)
 	if err := dec(in); err != nil {
 		return nil, err
@@ -178,13 +178,13 @@ func _FileService_FileInfo_Handler(srv interface{}, ctx context.Context, dec fun
 		Server:     srv,
 		FullMethod: FileService_FileInfo_FullMethodName,
 	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+	handler := func(ctx context.Context, req any) (any, error) {
 		return srv.(FileServiceServer).FileInfo(ctx, req.(*FileInfoRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _FileService_FileReference_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _FileService_FileReference_Handler(srv any, ctx context.Context, dec func(any) error, interceptor grpc.UnaryServerInterceptor) (any, error) {
 	in := new(FileReferenceRequest)
 	if err := dec(in); err != nil {
 		return nil, err
@@ -196,13 +196,13 @@ func _FileService_FileReference_Handler(srv interface{}, ctx context.Context, de
 		Server:     srv,
 		FullMethod: FileService_FileReference_FullMethodName,
 	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+	handler := func(ctx context.Context, req any) (any, error) {
 		return srv.(FileServiceServer).FileReference(ctx, req.(*FileReferenceRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _FileService_RevokeFileReference_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _FileService_RevokeFileReference_Handler(srv any, ctx context.Context, dec func(any) error, interceptor grpc.UnaryServerInterceptor) (any, error) {
 	in := new(RevokeFileReferenceRequest)
 	if err := dec(in); err != nil {
 		return nil, err
@@ -214,7 +214,7 @@ func _FileService_RevokeFileReference_Handler(srv interface{}, ctx context.Conte
 		Server:     srv,
 		FullMethod: FileService_RevokeFileReference_FullMethodName,
 	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+	handler := func(ctx context.Context, req any) (any, error) {
 		return srv.(FileServiceServer).RevokeFileReference(ctx, req.(*RevokeFileReferenceRequest))
 	}
 	return interceptor(ctx, in, info, handler)

@@ -13,7 +13,7 @@ import (
 type fakeRedisClient struct {
 	redis.UniversalClient
 	get func(context.Context, string) *redis.StringCmd
-	set func(context.Context, string, interface{}, time.Duration) *redis.StatusCmd
+	set func(context.Context, string, any, time.Duration) *redis.StatusCmd
 	del func(context.Context, ...string) *redis.IntCmd
 }
 
@@ -23,7 +23,7 @@ func (f fakeRedisClient) Get(ctx context.Context, key string) *redis.StringCmd {
 	return f.get(ctx, key)
 }
 
-func (f fakeRedisClient) Set(ctx context.Context, key string, value interface{}, expiration time.Duration) *redis.StatusCmd {
+func (f fakeRedisClient) Set(ctx context.Context, key string, value any, expiration time.Duration) *redis.StatusCmd {
 	return f.set(ctx, key, value, expiration)
 }
 
@@ -74,7 +74,7 @@ func TestRedisCachePutAndDeletePassContextAndTTL(t *testing.T) {
 	ttl := 5 * time.Minute
 	var put, deleted bool
 	cache := NewRedis(fakeRedisClient{
-		set: func(gotCtx context.Context, key string, value interface{}, expiration time.Duration) *redis.StatusCmd {
+		set: func(gotCtx context.Context, key string, value any, expiration time.Duration) *redis.StatusCmd {
 			if gotCtx != ctx || key != "key" || value != "value" || expiration != ttl {
 				t.Errorf("unexpected Set arguments: %v, %q, %v, %v", gotCtx, key, value, expiration)
 			}

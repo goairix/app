@@ -17,12 +17,12 @@ const JwtAuthIdentifier = "dysodeng.com/dysodeng/app/auth"
 
 // Token token 数据结构
 type Token struct {
-	Registered         bool        `json:"registered"` // 用户是否已注册
-	Token              json.Token  `json:"token"`
-	Expire             int64       `json:"expire"`
-	RefreshToken       json.Token  `json:"refresh_token"`
-	RefreshTokenExpire int64       `json:"refresh_token_expire"`
-	Attach             interface{} `json:"attach,omitempty"`
+	Registered         bool       `json:"registered"` // 用户是否已注册
+	Token              json.Token `json:"token"`
+	Expire             int64      `json:"expire"`
+	RefreshToken       json.Token `json:"refresh_token"`
+	RefreshTokenExpire int64      `json:"refresh_token_expire"`
+	Attach             any        `json:"attach,omitempty"`
 }
 
 // AuthCodeToken 核验码token数据结构
@@ -32,7 +32,7 @@ type AuthCodeToken struct {
 }
 
 // GenerateToken 构建用户token
-func GenerateToken(userType string, data map[string]interface{}, attach map[string]interface{}) (Token, error) {
+func GenerateToken(userType string, data map[string]any, attach map[string]any) (Token, error) {
 	currentTime := time.Now().Unix()
 	var tokenMethod *jwt.Token
 	var refreshTokenMethod *jwt.Token
@@ -121,8 +121,8 @@ func GenerateToken(userType string, data map[string]interface{}, attach map[stri
 }
 
 // VerifyToken 验证用户token
-func VerifyToken(token string) (map[string]interface{}, error) {
-	jwtToken, err := jwt.Parse(token, func(jwtToken *jwt.Token) (interface{}, error) {
+func VerifyToken(token string) (map[string]any, error) {
+	jwtToken, err := jwt.Parse(token, func(jwtToken *jwt.Token) (any, error) {
 		// Don't forget to validate the alg is what you expect:
 		if _, ok := jwtToken.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", jwtToken.Header["alg"])
