@@ -69,13 +69,13 @@ func initApp(ctx context.Context, cfg *config.Config, targets []string, owner *l
 	passportApplicationService := service2.NewPassportApplicationService(userRepository, userDomainService, adminRepository, avatarPaths, weChatLogin)
 	passportHandler := passport.NewPassportHandler(passportApplicationService)
 	fileRepository := file.NewFileRepository(transactionManager, storage)
-	uploaderRepository := file.NewUploaderRepository(transactionManager)
 	fileStorage := provider.ProvideFileStoragePort(storage)
 	filePolicy := provider.ProvideFilePolicyPort(cfg)
-	uploaderDomainService := decorator.NewUploaderDomainServiceWithTracing(fileRepository, uploaderRepository, fileStorage, filePolicy)
+	uploaderDomainService := decorator.NewUploaderDomainServiceWithTracing(fileRepository, fileStorage, filePolicy)
 	bus := provider.ProvideEventBus(client)
 	eventPublisher := provider.ProvideEventPublisherPort(bus)
 	portTransactionManager := provider.ProvideTransactionManagerPort(transactionManager)
+	uploaderRepository := file.NewUploaderRepository(transactionManager)
 	uploaderApplicationService := service3.NewUploaderApplicationService(uploaderDomainService, eventPublisher, portTransactionManager, fileRepository, uploaderRepository, fileStorage)
 	uploaderHandler := file2.NewUploaderHandler(uploaderApplicationService)
 	handlerRegistry := http.NewHandlerRegistry(passportHandler, uploaderHandler)
@@ -95,7 +95,7 @@ func initApp(ctx context.Context, cfg *config.Config, targets []string, owner *l
 	fileUploadedHandler := handler.NewFileUploadedHandler()
 	eventHandlerRegistry := event.NewHandlerRegistry(fileUploadedHandler)
 	eventServer := provideEventServer(cfg, consumerService, eventHandlerRegistry)
-	app, err := NewApp(ctx, cfg, owner, logger, transactionManager, diRedisRoles, client, storage, grpcClients, handlerRegistry, server, healthServer, grpcServer, websocketServer, eventServer)
+	app, err := NewApp(ctx, cfg, owner, logger, transactionManager, diRedisRoles, client, storage, grpcClients, handlerRegistry, server, healthServer, grpcServer, websocketServer, eventServer, uploaderApplicationService)
 	if err != nil {
 		return nil, err
 	}

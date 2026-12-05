@@ -2,6 +2,9 @@ package file
 
 import (
 	"context"
+	"time"
+
+	"gorm.io/gorm/clause"
 
 	"github.com/pkg/errors"
 	"gorm.io/gorm"
@@ -26,13 +29,14 @@ func NewUploaderRepository(txManager transactions.TransactionManager) repository
 
 func (repo *uploaderRepository) CreateMultipartUpload(ctx context.Context, mu *model.MultipartUpload) error {
 	dataModel := file.MultipartUpload{
-		UploadID: mu.UploadID,
-		FileName: mu.FileName,
-		Path:     mu.Path,
-		Size:     mu.Size,
-		MimeType: mu.MimeType,
-		Ext:      mu.Ext,
-		Status:   mu.Status,
+		UploadID:  mu.UploadID,
+		FileName:  mu.FileName,
+		Path:      mu.Path,
+		Size:      mu.Size,
+		MimeType:  mu.MimeType,
+		Ext:       mu.Ext,
+		Status:    mu.Status,
+		ExpiresAt: mu.ExpiresAt,
 	}
 
 	tx := repo.txManager.GetTx(ctx)
@@ -44,25 +48,40 @@ func (repo *uploaderRepository) CreateMultipartUpload(ctx context.Context, mu *m
 	return nil
 }
 
-func (repo *uploaderRepository) FindMultipartUploadByUploadId(ctx context.Context, uploadId string) (*model.MultipartUpload, error) {
+func (repo *uploaderRepository) LockPendingMultipartUpload(ctx context.Context, id string, skipBusy bool) (*model.MultipartUpload, error) {
 	var mu file.MultipartUpload
-	err := repo.txManager.GetTx(ctx).Where("upload_id=?", uploadId).First(&mu).Error
-	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	lock := clause.Locking{Strength: "UPDATE"}
+	db := repo.txManager.GetTx(ctx)
+	// MySQL 5.7 supports the blocking row lock; its wait is bounded by the sweep context.
+	if skipBusy && db.Name() == "postgres" {
+		lock.Options = "SKIP LOCKED"
+	}
+	err := db.Clauses(lock).
+		Where("upload_id = ? AND status = ?", id, model.MultipartPending).Take(&mu).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 	return repo.multipartUploadFormModel(&mu), nil
 }
 
-// MultipartUploadStatus 分片上传状态设置
-func (repo *uploaderRepository) MultipartUploadStatus(ctx context.Context, uploadId string, status uint8) error {
-	if err := repo.txManager.GetTx(ctx).Model(&file.MultipartUpload{}).
-		Where("upload_id=?", uploadId).
-		Updates(map[string]any{
-			"status": status,
-		}).Error; err != nil {
-		return err
-	}
-	return nil
+func (repo *uploaderRepository) CleanupCandidates(ctx context.Context, now time.Time, after string, limit int) ([]string, error) {
+	var ids []string
+	err := repo.txManager.GetTx(ctx).Model(&file.MultipartUpload{}).
+		Where("status = ? AND (expires_at IS NULL OR expires_at <= ?) AND upload_id > ?", model.MultipartPending, now, after).
+		Order("upload_id").Limit(limit).Pluck("upload_id", &ids).Error
+	return ids, err
+}
+
+func (repo *uploaderRepository) SaveMultipartUploadState(ctx context.Context, mu *model.MultipartUpload) error {
+	return repo.txManager.GetTx(ctx).Model(&file.MultipartUpload{}).Where("upload_id = ?", mu.UploadID).
+		Updates(map[string]any{"status": mu.Status, "expires_at": mu.ExpiresAt}).Error
+}
+
+func (repo *uploaderRepository) DeleteMultipartUpload(ctx context.Context, id string) error {
+	return repo.txManager.GetTx(ctx).Where("upload_id = ?", id).Delete(&file.MultipartUpload{}).Error
 }
 
 func (repo *uploaderRepository) multipartUploadFormModel(mu *file.MultipartUpload) *model.MultipartUpload {
@@ -76,5 +95,6 @@ func (repo *uploaderRepository) multipartUploadFormModel(mu *file.MultipartUploa
 		UploadID:  mu.UploadID,
 		Status:    mu.Status,
 		CreatedAt: mu.CreatedAt.Time,
+		ExpiresAt: mu.ExpiresAt,
 	}
 }

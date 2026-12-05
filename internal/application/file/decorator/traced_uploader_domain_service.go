@@ -39,14 +39,14 @@ func (t *TracedUploaderDomainService) UploadPart(ctx context.Context, path, uplo
 	return t.inner.UploadPart(spanCtx, path, uploadId, partNumber, file)
 }
 
-func (t *TracedUploaderDomainService) CompleteMultipartUpload(ctx context.Context, uploadId string, parts []fileModel.Part) (*fileModel.File, error) {
+func (t *TracedUploaderDomainService) CompleteMultipartUpload(ctx context.Context, mu *fileModel.MultipartUpload, parts []fileModel.Part) (*fileModel.File, error) {
 	spanCtx, span := trace.Tracer().Start(ctx, t.baseSpan+".CompleteMultipartUpload")
 	defer span.End()
-	return t.inner.CompleteMultipartUpload(spanCtx, uploadId, parts)
+	return t.inner.CompleteMultipartUpload(spanCtx, mu, parts)
 }
 
-func (t *TracedUploaderDomainService) MultipartUploadStatus(ctx context.Context, uploadId string) ([]fileModel.Part, string, error) {
+func (t *TracedUploaderDomainService) MultipartUploadStatus(ctx context.Context, mu *fileModel.MultipartUpload) ([]fileModel.Part, string, error) {
 	spanCtx, span := trace.Tracer().Start(ctx, t.baseSpan+".MultipartUploadStatus")
 	defer span.End()
-	return t.inner.MultipartUploadStatus(spanCtx, uploadId)
+	return t.inner.MultipartUploadStatus(spanCtx, mu)
 }

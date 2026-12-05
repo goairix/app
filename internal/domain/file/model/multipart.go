@@ -6,18 +6,25 @@ import (
 	"github.com/google/uuid"
 )
 
+// MultipartIdleTimeout bounds how long an upload can be resumed after its last activity.
+const MultipartIdleTimeout = 24 * time.Hour
+
+// MultipartPending identifies sessions that may still hold physical parts.
+const MultipartPending uint8 = 1
+
 // MultipartUpload 分片上传信息
 type MultipartUpload struct {
-	ID        uuid.UUID `json:"id"`
-	FileName  string    `json:"file_name"`
-	Path      string    `json:"path"`
-	Size      uint64    `json:"size"`
-	MimeType  string    `json:"mime_type"`
-	Ext       string    `json:"ext"`
-	UploadID  string    `json:"upload_id"`
-	Status    uint8     `json:"status"` // 1-进行中 2-已完成 3-已取消
-	Parts     []*Part   `json:"parts"`
-	CreatedAt time.Time `json:"created_at"`
+	ID        uuid.UUID  `json:"id"`
+	FileName  string     `json:"file_name"`
+	Path      string     `json:"path"`
+	Size      uint64     `json:"size"`
+	MimeType  string     `json:"mime_type"`
+	Ext       string     `json:"ext"`
+	UploadID  string     `json:"upload_id"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"` // Nil for sessions created before leases were introduced.
+	Status    uint8      `json:"status"`               // 1-进行中 2-已完成 3-已取消
+	Parts     []*Part    `json:"parts"`
+	CreatedAt time.Time  `json:"created_at"`
 }
 
 // Part 分片信息
@@ -29,16 +36,29 @@ type Part struct {
 
 // NewMultipartUpload 创建分片上传
 func NewMultipartUpload(fileName, path string, size uint64, mimeType, ext, uploadId string) *MultipartUpload {
-	return &MultipartUpload{
+	m := &MultipartUpload{
 		FileName: fileName,
 		Path:     path,
 		Size:     size,
 		MimeType: mimeType,
 		Ext:      ext,
 		UploadID: uploadId,
-		Status:   1,
+		Status:   MultipartPending,
 		Parts:    make([]*Part, 0),
 	}
+	m.Renew(time.Now())
+	return m
+}
+
+// Renew extends the session after a successful part upload or status check.
+func (m *MultipartUpload) Renew(now time.Time) {
+	until := now.Add(MultipartIdleTimeout)
+	m.ExpiresAt = &until
+}
+
+// Expired reports whether the lease has ended; a legacy session gets one grace period.
+func (m *MultipartUpload) Expired(now time.Time) bool {
+	return m.ExpiresAt != nil && !now.Before(*m.ExpiresAt)
 }
 
 // AddPart 添加分片

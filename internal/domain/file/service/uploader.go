@@ -29,29 +29,26 @@ type UploaderDomainService interface {
 	// UploadPart 上传分片
 	UploadPart(ctx context.Context, path, uploadId string, partNumber int, file *multipart.FileHeader) (*model.Part, error)
 	// CompleteMultipartUpload 完成分片上传
-	CompleteMultipartUpload(ctx context.Context, uploadId string, parts []model.Part) (*model.File, error)
+	CompleteMultipartUpload(ctx context.Context, mu *model.MultipartUpload, parts []model.Part) (*model.File, error)
 	// MultipartUploadStatus 分片上传状态
-	MultipartUploadStatus(ctx context.Context, uploadId string) ([]model.Part, string, error)
+	MultipartUploadStatus(ctx context.Context, mu *model.MultipartUpload) ([]model.Part, string, error)
 }
 
 type uploaderDomainService struct {
-	fileRepository     repository.FileRepository
-	uploaderRepository repository.UploaderRepository
-	storage            filePort.FileStorage
-	policy             filePort.FilePolicy
+	fileRepository repository.FileRepository
+	storage        filePort.FileStorage
+	policy         filePort.FilePolicy
 }
 
 func NewUploaderDomainService(
 	fileRepository repository.FileRepository,
-	uploaderRepository repository.UploaderRepository,
 	storage filePort.FileStorage,
 	policy filePort.FilePolicy,
 ) UploaderDomainService {
 	return &uploaderDomainService{
-		fileRepository:     fileRepository,
-		uploaderRepository: uploaderRepository,
-		storage:            storage,
-		policy:             policy,
+		fileRepository: fileRepository,
+		storage:        storage,
+		policy:         policy,
 	}
 }
 
@@ -176,49 +173,39 @@ func (svc *uploaderDomainService) UploadPart(ctx context.Context, path, uploadId
 	}
 	defer func() { _ = src.Close() }()
 
-	etag, err := svc.storage.UploadPart(ctx, svc.storage.RelativePath(ctx, path), uploadId, partNumber, src)
+	etag, err := svc.storage.UploadPart(ctx, path, uploadId, partNumber, src)
 	if err != nil {
 		return nil, errors.ErrMultipartUploadFailed.Wrap(err)
 	}
 	return &model.Part{PartNumber: partNumber, ETag: etag, Size: file.Size}, nil
 }
 
-func (svc *uploaderDomainService) CompleteMultipartUpload(ctx context.Context, uploadId string, parts []model.Part) (*model.File, error) {
-	mu, err := svc.uploaderRepository.FindMultipartUploadByUploadId(ctx, uploadId)
-	if err != nil {
-		return nil, errors.ErrMultipartStatusFailed.Wrap(err)
-	}
-
+func (svc *uploaderDomainService) CompleteMultipartUpload(ctx context.Context, mu *model.MultipartUpload, parts []model.Part) (*model.File, error) {
 	var totalSize int64
 	for _, p := range parts {
 		totalSize += p.Size
 	}
 
 	// 检查限制
-	if err = svc.checkFileAllow(mu.Ext, mu.MimeType, totalSize); err != nil {
+	if err := svc.checkFileAllow(mu.Ext, mu.MimeType, totalSize); err != nil {
 		return nil, err
 	}
 
-	filePath := svc.storage.RelativePath(ctx, mu.Path)
-	if err = svc.storage.CompleteMultipartUpload(ctx, filePath, uploadId, parts); err != nil {
+	filePath := mu.Path
+	if err := svc.storage.CompleteMultipartUpload(ctx, filePath, mu.UploadID, parts); err != nil {
 		return nil, errors.ErrMultipartCompleteFailed.Wrap(err)
 	}
 
 	f := model.NewFile(mu.FileName, mu.Ext, filePath, mu.MimeType, uint64(totalSize))
-	if err = f.Validate(); err != nil {
+	if err := f.Validate(); err != nil {
 		return nil, err
 	}
 
 	return f, nil
 }
 
-func (svc *uploaderDomainService) MultipartUploadStatus(ctx context.Context, uploadId string) ([]model.Part, string, error) {
-	mu, err := svc.uploaderRepository.FindMultipartUploadByUploadId(ctx, uploadId)
-	if err != nil {
-		return nil, "", errors.ErrMultipartStatusFailed.Wrap(err)
-	}
-
-	parts, err := svc.storage.ListUploadedParts(ctx, mu.Path, uploadId)
+func (svc *uploaderDomainService) MultipartUploadStatus(ctx context.Context, mu *model.MultipartUpload) ([]model.Part, string, error) {
+	parts, err := svc.storage.ListUploadedParts(ctx, mu.Path, mu.UploadID)
 	if err != nil {
 		return nil, "", errors.ErrMultipartStatusFailed.Wrap(err)
 	}

@@ -17,13 +17,11 @@ func NewFileDomainServiceWithTracing(
 // NewUploaderDomainServiceWithTracing 文件上传领域服务链路追踪装饰器
 func NewUploaderDomainServiceWithTracing(
 	fileRepository fileRepo.FileRepository,
-	uploaderRepository fileRepo.UploaderRepository,
 	storage filePort.FileStorage,
 	policy filePort.FilePolicy,
 ) fileDomainSvc.UploaderDomainService {
 	base := fileDomainSvc.NewUploaderDomainService(
 		fileRepository,
-		uploaderRepository,
 		storage,
 		policy,
 	)

@@ -23,4 +23,28 @@ var fileMigrations = []*gormigrate.Migration{
 			return tx.Migrator().DropTable(&file.File{}, &file.MultipartUpload{})
 		},
 	},
+	{
+		ID: "file_202612060100",
+		Migrate: func(tx *gorm.DB) error {
+			m := tx.Migrator()
+			row := &file.MultipartUpload{}
+			if !m.HasColumn(row, "ExpiresAt") {
+				if err := m.AddColumn(row, "ExpiresAt"); err != nil {
+					return err
+				}
+			}
+			if !m.HasIndex(row, "file_mu_expiry_idx") {
+				return m.CreateIndex(row, "file_mu_expiry_idx")
+			}
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			m := tx.Migrator()
+			row := &file.MultipartUpload{}
+			if err := m.DropIndex(row, "file_mu_expiry_idx"); err != nil {
+				return err
+			}
+			return m.DropColumn(row, "ExpiresAt")
+		},
+	},
 }

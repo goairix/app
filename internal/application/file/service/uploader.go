@@ -2,11 +2,11 @@ package service
 
 import (
 	"context"
+	"errors"
 	"mime/multipart"
 	"path/filepath"
 	"strings"
-
-	"github.com/goairix/fs"
+	"time"
 
 	"github.com/goairix/app/internal/application/file/dto/command"
 	"github.com/goairix/app/internal/application/file/dto/response"
@@ -24,6 +24,8 @@ import (
 
 // UploaderApplicationService 文件上传应用服务
 type UploaderApplicationService interface {
+	// CleanupExpiredMultipartUploads aborts inactive sessions before retiring their records.
+	CleanupExpiredMultipartUploads(ctx context.Context) error
 	// UploadFile 上传文件
 	UploadFile(ctx context.Context, file *multipart.FileHeader) (*response.FileResponse, error)
 	// InitMultipartUpload 初始化分片上传
@@ -114,7 +116,7 @@ func (svc *uploaderApplicationService) InitMultipartUpload(ctx context.Context, 
 	}
 
 	ext := strings.ToLower(filepath.Ext(filename))
-	mimeType := fs.TypeByExtension(filename)
+	mimeType := svc.storage.TypeByExtension(filename)
 	mu := fileModel.NewMultipartUpload(filename, relPath, uint64(fileSize), mimeType, ext, uploadId)
 
 	if err = svc.uploaderRepository.CreateMultipartUpload(spanCtx, mu); err != nil {
@@ -133,7 +135,18 @@ func (svc *uploaderApplicationService) UploadPart(ctx context.Context, path, upl
 	spanCtx, span := trace.Tracer().Start(ctx, svc.baseTraceSpanName+".UploadPart")
 	defer span.End()
 
-	part, err := svc.uploaderService.UploadPart(spanCtx, path, uploadId, partNumber, fileHeader)
+	var part *fileModel.Part
+	err := svc.withActiveUpload(spanCtx, uploadId, func(tx context.Context, mu *fileModel.MultipartUpload) error {
+		var err error
+		if path != mu.Path && svc.storage.RelativePath(tx, path) != mu.Path {
+			return fileErrors.ErrMultipartUploadFailed
+		}
+		part, err = svc.uploaderService.UploadPart(tx, mu.Path, mu.UploadID, partNumber, fileHeader)
+		if err == nil {
+			mu.Renew(time.Now())
+		}
+		return err
+	})
 	if err != nil {
 		logger.Error(spanCtx, err.Error(), logger.ErrorField(err))
 		return nil, err
@@ -150,29 +163,30 @@ func (svc *uploaderApplicationService) CompleteMultipartUpload(ctx context.Conte
 	spanCtx, span := trace.Tracer().Start(ctx, svc.baseTraceSpanName+".CompleteMultipartUpload")
 	defer span.End()
 
-	f, err := svc.uploaderService.CompleteMultipartUpload(spanCtx, uploadId, command.PartList(parts).ToDomainModel())
-	if err != nil {
-		// 领域校验或存储合并失败：尝试回滚并置取消
-		mu, _ := svc.uploaderRepository.FindMultipartUploadByUploadId(spanCtx, uploadId)
-		if mu != nil {
-			_ = svc.storage.AbortMultipartUpload(spanCtx, mu.Path, uploadId)
-			_ = svc.uploaderRepository.MultipartUploadStatus(spanCtx, uploadId, 3)
+	var f *fileModel.File
+	var completionErr error
+	err := svc.withActiveUpload(spanCtx, uploadId, func(tx context.Context, mu *fileModel.MultipartUpload) error {
+		f, completionErr = svc.uploaderService.CompleteMultipartUpload(tx, mu, command.PartList(parts).ToDomainModel())
+		if completionErr != nil {
+			// A partial abort must stay expired so the sweeper retries and clients cannot resume it.
+			if abortErr := svc.storage.AbortMultipartUpload(tx, mu.Path, mu.UploadID); abortErr != nil {
+				now := time.Now()
+				mu.ExpiresAt = &now
+				completionErr = errors.Join(completionErr, abortErr)
+			} else {
+				mu.Abort()
+			}
+			return nil
 		}
-		logger.Error(spanCtx, err.Error(), logger.ErrorField(err))
+		if err := svc.fileRepository.Save(tx, f); err != nil {
+			return fileErrors.ErrMultipartCompleteFailed.Wrap(err)
+		}
+		mu.Complete()
+		return nil
+	})
+	if err = errors.Join(completionErr, err); err != nil {
+		logger.Error(spanCtx, "完成分片上传失败", logger.ErrorField(err))
 		return nil, err
-	}
-
-	// 持久化文件记录与更新状态
-	if err = svc.txManager.Transaction(spanCtx, func(txCtx context.Context) error {
-		if err := svc.fileRepository.Save(txCtx, f); err != nil {
-			return err
-		}
-		return svc.uploaderRepository.MultipartUploadStatus(txCtx, uploadId, 2)
-	}); err != nil {
-		_ = svc.storage.AbortMultipartUpload(spanCtx, f.Path, uploadId)
-		_ = svc.uploaderRepository.MultipartUploadStatus(spanCtx, uploadId, 3)
-		logger.Error(spanCtx, "完成分片上传持久化失败", logger.ErrorField(err))
-		return nil, fileErrors.ErrMultipartCompleteFailed.Wrap(err)
 	}
 
 	f.Path = svc.storage.FullURL(spanCtx, f.Path)
@@ -196,7 +210,16 @@ func (svc *uploaderApplicationService) MultipartUploadStatus(ctx context.Context
 	spanCtx, span := trace.Tracer().Start(ctx, svc.baseTraceSpanName+".MultipartUploadStatus")
 	defer span.End()
 
-	parts, relPath, err := svc.uploaderService.MultipartUploadStatus(spanCtx, uploadId)
+	var parts []fileModel.Part
+	var relPath string
+	err := svc.withActiveUpload(spanCtx, uploadId, func(tx context.Context, mu *fileModel.MultipartUpload) error {
+		var err error
+		parts, relPath, err = svc.uploaderService.MultipartUploadStatus(tx, mu)
+		if err == nil {
+			mu.Renew(time.Now())
+		}
+		return err
+	})
 	if err != nil {
 		logger.Error(spanCtx, err.Error(), logger.ErrorField(err))
 		return nil, err
@@ -206,4 +229,21 @@ func (svc *uploaderApplicationService) MultipartUploadStatus(ctx context.Context
 		Parts: response.PartListFormDomainModel(parts),
 		Path:  svc.storage.FullURL(spanCtx, relPath),
 	}, nil
+}
+
+// withActiveUpload serializes storage calls with each other and the sweeper across instances.
+func (svc *uploaderApplicationService) withActiveUpload(ctx context.Context, id string, fn func(context.Context, *fileModel.MultipartUpload) error) error {
+	return svc.txManager.Transaction(ctx, func(tx context.Context) error {
+		mu, err := svc.uploaderRepository.LockPendingMultipartUpload(tx, id, false)
+		if err != nil {
+			return err
+		}
+		if mu == nil || mu.Expired(time.Now()) {
+			return fileErrors.ErrMultipartStatusFailed
+		}
+		if err := fn(tx, mu); err != nil {
+			return err
+		}
+		return svc.uploaderRepository.SaveMultipartUploadState(tx, mu)
+	})
 }

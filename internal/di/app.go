@@ -11,6 +11,7 @@ import (
 
 	"go.uber.org/zap"
 
+	fileSvc "github.com/goairix/app/internal/application/file/service"
 	"github.com/goairix/app/internal/di/provider"
 	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/migration"
@@ -108,6 +109,7 @@ func NewApp(
 	grpcServer *grpc.Server,
 	wsServer *websocket.Server,
 	consumer *eventServer.Server,
+	uploads fileSvc.UploaderApplicationService,
 ) (*App, error) {
 	// Apply schema changes only after all configured resources have opened successfully.
 	if cfg.Database.Migration.Enabled {
@@ -117,6 +119,9 @@ func NewApp(
 		if err := migration.Seed(ctx, tx); err != nil {
 			return nil, fmt.Errorf("%s: %w", migrationSetting, err)
 		}
+	}
+	if cfg.Server.HTTP.Enabled {
+		owner.startMultipartCleanup(ctx, uploads, logger)
 	}
 	return &App{
 		Config:          cfg,
@@ -136,6 +141,36 @@ func NewApp(
 		WSServer:        wsServer,
 		EventServer:     consumer,
 	}, nil
+}
+
+// startMultipartCleanup stops and joins the sweep before closing its database and storage clients.
+func (owner *lifetime) startMultipartCleanup(ctx context.Context, uploads fileSvc.UploaderApplicationService, logger *zap.Logger) {
+	ctx, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	owner.closers = append(owner.closers, func(shutdown context.Context) error {
+		cancel()
+		select {
+		case <-done:
+			return nil
+		case <-shutdown.Done():
+			return shutdown.Err()
+		}
+	})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			if err := uploads.CleanupExpiredMultipartUploads(ctx); err != nil && ctx.Err() == nil {
+				logger.Warn("清理过期分片上传失败", zap.Error(err))
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 }
 
 // Servers returns the start order, omitting disabled listeners and consumers.
