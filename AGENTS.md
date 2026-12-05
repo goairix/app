@@ -47,6 +47,7 @@ GOTOOLCHAIN=auto GOWORK=off make lint
 
 - 修改并发、热更新或关闭流程时，补跑 `GOTOOLCHAIN=auto GOWORK=off go test -race ./...`。
 - 配置中心和网关的 etcd 集成测试通过 `CONFIG_TEST_ETCD_ENDPOINT` 启用。地址应指向可写的临时 etcd 实例，配置中心测试还需要 PATH 中有 `etcdctl`。未设置地址时，这些用例会跳过。
+- 账号仓储的 PostgreSQL 集成测试通过 `APP_TEST_POSTGRES_DSN` 启用，测试账号需要在测试库创建临时表的权限。
 - 修改的 Go 文件使用 `goimports` 和 `gofmt` 格式化。
 
 ## Git 规范

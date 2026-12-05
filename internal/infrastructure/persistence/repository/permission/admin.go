@@ -74,7 +74,32 @@ func (repo *adminRepository) ExistsByUsername(ctx context.Context, username shar
 }
 
 func (repo *adminRepository) Save(ctx context.Context, admin *model.Admin) error {
-	return nil
+	tx := repo.txManager.GetTx(ctx)
+	row := permission.Admin{
+		Username:     admin.Username.Value(),
+		SafePassword: admin.SafePassword.Value(),
+		RealName:     admin.RealName,
+		Telephone:    admin.Telephone.Value(),
+		Remark:       admin.Remark,
+		IsSuper:      admin.IsSuper.Uint(),
+		Status:       admin.Status.Uint(),
+	}
+	if admin.ID == 0 {
+		if err := tx.Create(&row).Error; err != nil {
+			return err
+		}
+		admin.ID = row.ID
+		return nil
+	}
+
+	// 显式写入零值以撤销权限；已有密码只由 ChangePassword 修改。
+	row.ID = admin.ID
+	result := tx.Model(&row).Select("Username", "RealName", "Telephone", "Remark", "IsSuper", "Status", "UpdatedAt").Updates(&row)
+	if result.Error != nil || result.RowsAffected > 0 {
+		return result.Error
+	}
+	// MySQL 对相同内容的更新可能返回零行，需要区分记录缺失和重复保存。
+	return tx.Select("id").First(&permission.Admin{}, admin.ID).Error
 }
 
 func (repo *adminRepository) ChangePassword(ctx context.Context, id uint64, password sharedVO.Password) error {
