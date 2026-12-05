@@ -17,9 +17,9 @@ type DatabaseConfig struct {
 	Username        string        `mapstructure:"username"`
 	Password        string        `mapstructure:"password"`
 	Database        string        `mapstructure:"database"`
-	MaxOpenConns    int           `mapstructure:"max_open_conns"`
-	MaxIdleConns    int           `mapstructure:"max_idle_conns"`
-	ConnMaxLifetime time.Duration `mapstructure:"conn_max_lifetime"`
+	MaxOpenConns    int           `mapstructure:"max_open_conns"`    // 最大打开连接数，0 表示无限制。
+	MaxIdleConns    int           `mapstructure:"max_idle_conns"`    // 最大空闲连接数，0 表示归还时关闭。
+	ConnMaxLifetime time.Duration `mapstructure:"conn_max_lifetime"` // 单个连接的最长使用时间，0 表示不设上限。
 }
 
 type Migration struct {
@@ -34,6 +34,9 @@ func databaseBindEnv(v *viper.Viper) {
 	_ = v.BindEnv("username", "MAIN_DB_USERNAME")
 	_ = v.BindEnv("password", "MAIN_DB_PASSWORD")
 	_ = v.BindEnv("tracer_enable", "MAIN_DB_TRACER_ENABLE")
+	v.SetDefault("max_open_conns", 100)
+	v.SetDefault("max_idle_conns", 10)
+	v.SetDefault("conn_max_lifetime", time.Hour)
 	v.SetDefault("host", "127.0.0.1")
 	v.SetDefault("port", "3306")
 }

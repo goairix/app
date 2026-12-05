@@ -42,7 +42,7 @@ func initMainDB(ctx context.Context, cfg *config.Config) (*gorm.DB, error) {
 		return nil, fmt.Errorf("unsupported database driver %q", cfg.Database.Driver)
 	}
 
-	return openDatabase(ctx, dbConnector)
+	return openDatabase(ctx, dbConnector, cfg.Database)
 }
 
 // MySQL uses a version query during dialect initialization to enable server-specific SQL.
@@ -75,7 +75,7 @@ func (p mysqlVersionQuery) QueryRowContext(_ context.Context, query string, args
 	return p.DB.QueryRowContext(p.ctx, query, args...)
 }
 
-func openDatabase(ctx context.Context, dbConnector gorm.Dialector) (*gorm.DB, error) {
+func openDatabase(ctx context.Context, dbConnector gorm.Dialector, cfg config.DatabaseConfig) (*gorm.DB, error) {
 	db, err := gorm.Open(dbConnector, &gorm.Config{
 		DisableAutomaticPing:                     true, // PingContext below keeps startup cancellation and pool ownership together.
 		SkipDefaultTransaction:                   true, // 禁用默认事务
@@ -94,11 +94,13 @@ func openDatabase(ctx context.Context, dbConnector gorm.Dialector) (*gorm.DB, er
 		return nil, err
 	}
 
+	sqlDB.SetMaxOpenConns(cfg.MaxOpenConns)
+	sqlDB.SetMaxIdleConns(cfg.MaxIdleConns)
+	sqlDB.SetConnMaxLifetime(cfg.ConnMaxLifetime)
 	if err := sqlDB.PingContext(ctx); err != nil {
 		return nil, errors.Join(fmt.Errorf("ping main database: %w", err), sqlDB.Close())
 	}
 
-	sqlDB.SetMaxIdleConns(0)
 	log.Println("main database connection successful")
 
 	// GORM v1.31 keeps a permanent expiry goroutine per prepared-statement cache.
