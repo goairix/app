@@ -19,8 +19,12 @@ import (
 
 type Monitor = observability.Runtime
 
+// InitMonitor installs the configured providers. A disabled monitor owns no runtime.
 func InitMonitor(ctx context.Context, cfg *config.Config) (*Monitor, error) {
 	m := cfg.Monitor
+	if !m.IsEnabled() {
+		return nil, nil
+	}
 	service := observability.Service{Name: resource.ServiceName(cfg), Version: m.ServiceVersion, Environment: cfg.App.Environment}
 	r, err := observability.New(ctx, service,
 		ottrace.New(ottrace.Config{Enabled: m.Tracer.OtlpEnabled, Endpoint: m.Tracer.OtlpEndpoint, Protocol: m.Tracer.OtlpProtocol}),

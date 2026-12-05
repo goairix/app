@@ -3,6 +3,10 @@ package mq
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
+	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -14,8 +18,51 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-func TestDisabledQueueUsesMemoryAdapter(t *testing.T) {
-	client, err := Init(&config.Config{})
+func TestDisabledQueueHasNoAdapter(t *testing.T) {
+	for _, driver := range []string{"", "memory", "amqp", "redis"} {
+		client, err := Init(&config.Config{MessageQueue: config.MessageQueue{Driver: driver}})
+		if err != nil || client != nil {
+			t.Fatalf("disabled MQ driver %q returned %T, %v", driver, client, err)
+		}
+	}
+}
+
+func TestEnabledQueueRoundTrip(t *testing.T) {
+	for _, driver := range []string{"memory", "amqp", "redis"} {
+		t.Run(driver, func(t *testing.T) {
+			cfg := &config.Config{Monitor: config.Monitor{Enabled: new(false)}, MessageQueue: config.MessageQueue{Enabled: true, Driver: driver}}
+			cfg.Redis.Main.Mode, cfg.Redis.Cache.Mode, cfg.Redis.MQ.Mode = "unused", "unused", "unused"
+			switch driver {
+			case "amqp":
+				addr := os.Getenv("APP_TEST_AMQP_ADDR")
+				if addr == "" {
+					t.Skip("APP_TEST_AMQP_ADDR is unset")
+				}
+				host, port, err := net.SplitHostPort(addr)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg.MessageQueue.Amqp.Host, cfg.MessageQueue.Amqp.Port = host, port
+				cfg.MessageQueue.Amqp.Username, cfg.MessageQueue.Amqp.Password = "guest", "guest"
+			case "redis":
+				addr := os.Getenv("APP_TEST_REDIS_ADDR")
+				if addr == "" {
+					t.Skip("APP_TEST_REDIS_ADDR is unset")
+				}
+				host, port, err := net.SplitHostPort(addr)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cfg.Redis.MQ = config.RedisItem{Host: host, Port: port}
+			}
+			testRoundTrip(t, cfg)
+		})
+	}
+}
+
+func testRoundTrip(t *testing.T, cfg *config.Config) {
+	t.Helper()
+	client, err := Init(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -23,7 +70,10 @@ func TestDisabledQueueUsesMemoryAdapter(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	sub := mqv2.Subscription{Topic: "test.event", Name: QueuePrefix}
+	if client.publisher != mqv2.Publisher(client.backend) || client.subscriber != mqv2.Subscriber(client.backend) {
+		t.Fatal("monitor disabled but MQ installed a publisher or subscriber wrapper")
+	}
+	sub := mqv2.Subscription{Topic: fmt.Sprintf("test.event.%d", time.Now().UnixNano()), Name: QueuePrefix}
 	if err := client.Prepare(ctx, sub); err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +119,7 @@ func TestEnabledQueueRejectsUnknownDriver(t *testing.T) {
 }
 
 func TestClientPropagatesTraceContext(t *testing.T) {
-	client, err := Init(&config.Config{})
+	client, err := Init(&config.Config{MessageQueue: config.MessageQueue{Enabled: true, Driver: "memory"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,6 +235,21 @@ func TestRabbitURLPreservesCredentialsAndVirtualHost(t *testing.T) {
 	}
 	if parsed.Host != "rabbit.example" || parsed.Port != 5672 || parsed.Username != "user@company" || parsed.Password != "p@ss:/word" || parsed.Vhost != "/team/prod" {
 		t.Fatalf("RabbitMQ URL lost configuration: %+v", parsed)
+	}
+}
+
+func TestRedisMQReportsConnectionFailureAtStartup(t *testing.T) {
+	// An invalid TCP service name fails deterministically without relying on an unused port.
+	cfg := &config.Config{MessageQueue: config.MessageQueue{Enabled: true, Driver: "redis"}}
+	cfg.Redis.MQ = config.RedisItem{Host: "127.0.0.1", Port: "invalid-redis-mq-test-port"}
+	cfg.Redis.MQ.Pool.MaxRetries = -1
+	client, err := Init(cfg)
+	if client != nil {
+		_ = client.Close(t.Context())
+		t.Fatal("Redis MQ started without a working connection")
+	}
+	if err == nil || !strings.Contains(err.Error(), "Redis MQ") {
+		t.Fatalf("missing Redis MQ startup error: %v", err)
 	}
 }
 

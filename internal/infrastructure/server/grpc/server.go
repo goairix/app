@@ -54,19 +54,20 @@ func (s *Server) Addr() string {
 
 func (s *Server) Start() error {
 	rpcLogger.Init(s.config.App.Environment == config.Prod)
-	if err := metrics.SetMeter(telemetryMetrics.Meter(), s.config.App.Name); err != nil {
-		return fmt.Errorf("set gRPC meter: %w", err)
+	var opts []rpc.ServerOption
+	if s.config.Monitor.IsEnabled() {
+		if err := metrics.SetMeter(telemetryMetrics.Meter(), s.config.App.Name); err != nil {
+			return fmt.Errorf("set gRPC meter: %w", err)
+		}
+		handler := otelgrpc.NewServerHandler(otelgrpc.WithTracerProvider(otel.GetTracerProvider()))
+		opts = append(opts, rpc.WithServerGrpcServerOption(grpc.StatsHandler(handler)))
 	}
 	l, err := server.ListenTCP(s.Addr())
 	if err != nil {
 		return err
 	}
 	s.bound = l.Addr().String()
-	handler := otelgrpc.NewServerHandler(otelgrpc.WithTracerProvider(otel.GetTracerProvider()))
-	s.transport = rpc.NewLocalServer(
-		&rpcConfig.ServerConfig{ServiceAddr: s.bound},
-		rpc.WithServerGrpcServerOption(grpc.StatsHandler(handler)),
-	)
+	s.transport = rpc.NewLocalServer(&rpcConfig.ServerConfig{ServiceAddr: s.bound}, opts...)
 	s.services, err = s.handlers.Bind(s.transport)
 	if err != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

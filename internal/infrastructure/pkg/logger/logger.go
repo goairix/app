@@ -38,11 +38,12 @@ var _logger *logger
 
 // InitLogger 初始化日志
 func InitLogger(cfg *config.Config) error {
-	raw, err := newZapLogger(cfg)
+	exportLogs := cfg.Monitor.IsEnabled() && cfg.Monitor.Log.OtlpEnabled
+	raw, err := newZapLogger(cfg, exportLogs)
 	if err != nil {
 		return err
 	}
-	_logger = &logger{raw: raw, caller: raw.WithOptions(zap.AddCallerSkip(2)), exportLogs: cfg.Monitor.Log.OtlpEnabled}
+	_logger = &logger{raw: raw, caller: raw.WithOptions(zap.AddCallerSkip(2)), exportLogs: exportLogs}
 	return nil
 }
 

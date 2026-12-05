@@ -16,7 +16,7 @@ import (
 
 const logFileExt = ".log"
 
-func newZapLogger(cfg *config.Config) (*zap.Logger, error) {
+func newZapLogger(cfg *config.Config, exportLogs bool) (*zap.Logger, error) {
 	zapEncoderConfig := zapcore.EncoderConfig{
 		MessageKey:   "msg",                       // 结构化（json）输出：msg的key
 		LevelKey:     "level",                     // 结构化（json）输出：日志级别的key（INFO，WARN，ERROR等）
@@ -45,7 +45,7 @@ func newZapLogger(cfg *config.Config) (*zap.Logger, error) {
 	}
 	local := zapcore.NewCore(zapcore.NewJSONEncoder(zapEncoderConfig), output, level)
 	var provider otellog.LoggerProvider
-	if cfg.Monitor.Log.OtlpEnabled {
+	if exportLogs {
 		provider = otel.GetLoggerProvider()
 	}
 	return otelzap.New(local, "github.com/goairix/app", provider, zap.AddCaller(), zap.AddStacktrace(zap.WarnLevel)), nil

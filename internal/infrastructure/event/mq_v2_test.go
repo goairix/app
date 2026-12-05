@@ -26,7 +26,7 @@ func (h *testEventHandler) Handle(_ context.Context, event any) error {
 }
 
 func TestMQV2PublishesAndConsumesDomainEvent(t *testing.T) {
-	client, err := appmq.Init(&config.Config{})
+	client, err := appmq.Init(&config.Config{MessageQueue: config.MessageQueue{Enabled: true, Driver: "memory"}})
 	if err != nil {
 		t.Fatal(err)
 	}

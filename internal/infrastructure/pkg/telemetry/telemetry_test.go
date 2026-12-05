@@ -32,6 +32,17 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
+func TestDisabledMonitorIgnoresConfiguredExporters(t *testing.T) {
+	cfg := &config.Config{Monitor: config.Monitor{Enabled: new(false)}}
+	// Every exporter rejects this protocol if construction is attempted.
+	cfg.Monitor.Tracer.OtlpEnabled, cfg.Monitor.Tracer.OtlpProtocol = true, "invalid"
+	cfg.Monitor.Metrics.OtlpEnabled, cfg.Monitor.Metrics.OtlpProtocol = true, "invalid"
+	cfg.Monitor.Log.OtlpEnabled, cfg.Monitor.Log.OtlpProtocol = true, "invalid"
+	monitor, err := telemetry.InitMonitor(t.Context(), cfg)
+	require.NoError(t, err)
+	require.Nil(t, monitor)
+}
+
 func TestConfiguredTransports(t *testing.T) {
 	previous := config.Current()
 	t.Cleanup(func() { config.Publish(previous) })
