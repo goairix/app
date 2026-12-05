@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/redis/go-redis/v9"
+
 	"github.com/goairix/app/internal/infrastructure/config"
 	infraRedis "github.com/goairix/app/internal/infrastructure/pkg/redis"
-
-	"github.com/redis/go-redis/v9"
 )
 
 // Redis redis驱动
@@ -18,7 +18,7 @@ type Redis struct {
 	keyPrefix string
 }
 
-// NewRedisCache uses the clients opened explicitly by redis.Initialize.
+// NewRedisCache borrows the clients opened explicitly by redis.Initialize.
 func NewRedisCache() *Redis {
 	return NewRedisWithClient(infraRedis.CacheClient(), config.Current().Redis.Cache.KeyPrefix)
 }
@@ -69,8 +69,18 @@ func (r *Redis) ScanDeleteByPrefix(ctx context.Context, prefix string) error {
 	return nil
 }
 
-func (r *Redis) Incr(ctx context.Context, key string) (int64, error) {
-	return r.client.Incr(ctx, r.key(key)).Result()
+// A single Redis operation elects one generation across instances, including on legacy keys.
+var tagVersionScript = redis.NewScript(`
+if redis.call('PTTL', KEYS[1]) >= 0 then
+	return redis.call('GET', KEYS[1])
+end
+redis.call('SET', KEYS[1], ARGV[1], 'PX', ARGV[2])
+return ARGV[1]
+`)
+
+func (r *Redis) TagVersion(ctx context.Context, key string, seed []byte, ttl time.Duration) ([]byte, error) {
+	version, err := tagVersionScript.Run(ctx, r.client, []string{r.key(key)}, seed, ttl.Milliseconds()).Text()
+	return []byte(version), err
 }
 
 func (r *Redis) key(key string) string {

@@ -12,5 +12,7 @@ type Cache interface {
 	Set(ctx context.Context, key string, val []byte, ttl time.Duration) error
 	Delete(ctx context.Context, key string) error
 	ScanDeleteByPrefix(ctx context.Context, prefix string) error
-	Incr(ctx context.Context, key string) (int64, error) // 原子自增（用于标签版本）
+	// TagVersion atomically returns the live generation or installs seed with the given TTL.
+	// It also replaces persistent generations written by older instances.
+	TagVersion(ctx context.Context, key string, seed []byte, ttl time.Duration) ([]byte, error)
 }

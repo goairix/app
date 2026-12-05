@@ -2,10 +2,10 @@ package driver
 
 import (
 	"context"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"weak"
 )
 
 type memoryItem struct {
@@ -15,22 +15,22 @@ type memoryItem struct {
 
 // Memory 内存驱动
 type Memory struct {
-	mu       sync.RWMutex
-	items    map[string]memoryItem
-	gcTicker *time.Ticker
-	gcStop   chan struct{}
-	done     chan struct{}
-	once     sync.Once
+	mu     sync.RWMutex
+	items  map[string]memoryItem
+	gcStop chan struct{}
+	done   chan struct{}
+	once   sync.Once
 }
 
+// NewMemoryCache creates a cache with periodic expiry. Close stops its worker immediately.
 func NewMemoryCache() *Memory {
 	mb := &Memory{
-		items:    make(map[string]memoryItem, 1024),
-		gcTicker: time.NewTicker(time.Minute),
-		gcStop:   make(chan struct{}),
-		done:     make(chan struct{}),
+		items:  make(map[string]memoryItem, 1024),
+		gcStop: make(chan struct{}),
+		done:   make(chan struct{}),
 	}
-	go mb.gc()
+	// The scanner must not keep an abandoned cache and its contents alive.
+	go scanExpired(weak.Make(mb), mb.gcStop, mb.done)
 	return mb
 }
 
@@ -89,31 +89,31 @@ func (m *Memory) ScanDeleteByPrefix(_ context.Context, prefix string) error {
 	return nil
 }
 
-func (m *Memory) Incr(_ context.Context, key string) (int64, error) {
+func (m *Memory) TagVersion(_ context.Context, key string, seed []byte, ttl time.Duration) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	it, ok := m.items[key]
-	var cur int64
-	if ok && len(it.val) > 0 {
-		if v, err := strconv.ParseInt(string(it.val), 10, 64); err == nil {
-			cur = v
-		}
+	now := time.Now()
+	if it, ok := m.items[key]; ok && now.Before(it.expireAt) {
+		return it.val, nil
 	}
-	cur++
-	m.items[key] = memoryItem{val: []byte(strconv.FormatInt(cur, 10))}
-	return cur, nil
+	m.items[key] = memoryItem{val: seed, expireAt: now.Add(ttl)}
+	return seed, nil
 }
 
 // Close stops expiry scans before releasing the profile cache.
 func (m *Memory) Close() error { m.once.Do(func() { close(m.gcStop); <-m.done }); return nil }
 
-func (m *Memory) gc() {
-	defer close(m.done)
-	defer m.gcTicker.Stop()
+func scanExpired(owner weak.Pointer[Memory], stop <-chan struct{}, done chan<- struct{}) {
+	ticker := time.NewTicker(time.Minute)
+	defer close(done)
+	defer ticker.Stop()
 	for {
 		select {
-		case <-m.gcTicker.C:
-			now := time.Now()
+		case now := <-ticker.C:
+			m := owner.Value()
+			if m == nil {
+				return
+			}
 			m.mu.Lock()
 			for k, it := range m.items {
 				if !it.expireAt.IsZero() && now.After(it.expireAt) {
@@ -121,7 +121,7 @@ func (m *Memory) gc() {
 				}
 			}
 			m.mu.Unlock()
-		case <-m.gcStop:
+		case <-stop:
 			return
 		}
 	}
