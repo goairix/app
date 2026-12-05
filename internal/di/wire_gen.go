@@ -15,6 +15,7 @@ import (
 	"github.com/goairix/app/internal/di/event"
 	"github.com/goairix/app/internal/di/provider"
 	"github.com/goairix/app/internal/domain/user/service"
+	"github.com/goairix/app/internal/infrastructure/adapter/user"
 	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/cache"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/file"
@@ -52,10 +53,11 @@ func initApp(ctx context.Context, cfg *config.Config, monitor *telemetry.Monitor
 	if err != nil {
 		return nil, err
 	}
-	userRepository := cache.NewCachedUserRepository(transactionManager)
+	avatarPaths := user.NewAvatarPaths(storage)
+	userRepository := cache.NewCachedUserRepository(transactionManager, avatarPaths)
 	userDomainService := service.NewUserDomainService(userRepository)
 	adminRepository := permission.NewAdminRepository(transactionManager)
-	passportApplicationService := service2.NewPassportApplicationService(userRepository, userDomainService, adminRepository)
+	passportApplicationService := service2.NewPassportApplicationService(userRepository, userDomainService, adminRepository, avatarPaths)
 	passportHandler := passport.NewPassportHandler(passportApplicationService)
 	fileRepository := file.NewFileRepository(transactionManager)
 	uploaderRepository := file.NewUploaderRepository(transactionManager)

@@ -11,6 +11,7 @@ import (
 	"github.com/goairix/app/internal/domain/user/model"
 	"github.com/goairix/app/internal/domain/user/repository"
 	"github.com/goairix/app/internal/domain/user/valueobject"
+	userAdapter "github.com/goairix/app/internal/infrastructure/adapter/user"
 	"github.com/goairix/app/internal/infrastructure/persistence/entity/user"
 	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
 	sharedModel "github.com/goairix/app/internal/infrastructure/pkg/model"
@@ -20,12 +21,14 @@ import (
 type userRepository struct {
 	baseTraceSpanName string
 	txManager         transactions.TransactionManager
+	avatarPaths       *userAdapter.AvatarPaths
 }
 
-func NewUserRepository(txManager transactions.TransactionManager) repository.UserRepository {
+func NewUserRepository(txManager transactions.TransactionManager, avatarPaths *userAdapter.AvatarPaths) repository.UserRepository {
 	return &userRepository{
 		baseTraceSpanName: "infrastructure.persistence.repository.user.UserRepository",
 		txManager:         txManager,
+		avatarPaths:       avatarPaths,
 	}
 }
 
@@ -105,7 +108,7 @@ func (repo *userRepository) Save(ctx context.Context, userInfo *model.User) erro
 
 	tx := repo.txManager.GetTx(spanCtx)
 
-	userModel := repo.toModel(userInfo)
+	userModel := repo.toModel(spanCtx, userInfo)
 
 	if userInfo.ID != uuid.Nil {
 		var existsUser user.User
@@ -151,7 +154,7 @@ func (repo *userRepository) userFromModel(u *user.User) *model.User {
 	}
 }
 
-func (repo *userRepository) toModel(u *model.User) *user.User {
+func (repo *userRepository) toModel(ctx context.Context, u *model.User) *user.User {
 	return &user.User{
 		DistributedPrimaryKeyID: sharedModel.DistributedPrimaryKeyID{ID: u.ID},
 		Telephone:               u.Telephone.String(),
@@ -159,7 +162,7 @@ func (repo *userRepository) toModel(u *model.User) *user.User {
 		WxMiniProgramOpenID:     u.WxMiniProgramOpenID.String(),
 		WxOfficialOpenID:        u.WxOfficialOpenID.String(),
 		Nickname:                u.Nickname,
-		Avatar:                  u.Avatar.RelativePath(),
+		Avatar:                  repo.avatarPaths.StoragePath(ctx, u.Avatar),
 		Status:                  u.Status.Uint(),
 	}
 }

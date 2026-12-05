@@ -1,11 +1,9 @@
 package valueobject
 
 import (
-	"context"
 	"strings"
 
 	"github.com/goairix/app/internal/domain/user/errors"
-	"github.com/goairix/app/internal/infrastructure/pkg/storage"
 )
 
 const (
@@ -93,20 +91,18 @@ func (o WxOfficialOpenID) Validate() error {
 	return nil
 }
 
-// Avatar 头像值对象
+// Avatar 保存头像引用，兼容相对路径和已有的完整 URL。
 type Avatar struct {
 	value string
 }
 
+// NewAvatar 去除引用两端的空白，未指定时使用默认头像。
 func NewAvatar(avatar string) (Avatar, error) {
-	ctx := context.Background()
 	avatar = strings.TrimSpace(avatar)
 	if avatar == "" {
 		avatar = DefaultUserAvatar
 	}
-	return Avatar{
-		value: storage.Instance().FullUrl(ctx, storage.Instance().RelativePath(ctx, avatar)),
-	}, nil
+	return Avatar{value: avatar}, nil
 }
 
 func (a Avatar) String() string {
@@ -115,15 +111,6 @@ func (a Avatar) String() string {
 
 func (a Avatar) Value() string {
 	return a.value
-}
-
-func (a Avatar) FullURL() string {
-	return a.Value()
-}
-
-func (a Avatar) RelativePath() string {
-	ctx := context.Background()
-	return storage.Instance().RelativePath(ctx, a.value)
 }
 
 func (a Avatar) Validate() error {

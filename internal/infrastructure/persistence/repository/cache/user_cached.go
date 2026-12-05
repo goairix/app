@@ -10,6 +10,7 @@ import (
 	"github.com/goairix/app/internal/domain/user/model"
 	userDomainRepo "github.com/goairix/app/internal/domain/user/repository"
 	"github.com/goairix/app/internal/domain/user/valueobject"
+	userAdapter "github.com/goairix/app/internal/infrastructure/adapter/user"
 	"github.com/goairix/app/internal/infrastructure/config"
 	persistCache "github.com/goairix/app/internal/infrastructure/persistence/cache"
 	userRepository "github.com/goairix/app/internal/infrastructure/persistence/repository/user"
@@ -32,23 +33,25 @@ type userCacheDTO struct {
 }
 
 type cachedUserRepository struct {
-	next     userDomainRepo.UserRepository
-	cache    *persistCache.TypedCache[userCacheDTO]
-	cacheTTL time.Duration
+	next        userDomainRepo.UserRepository
+	cache       *persistCache.TypedCache[userCacheDTO]
+	cacheTTL    time.Duration
+	avatarPaths *userAdapter.AvatarPaths
 }
 
-func NewCachedUserRepository(txManager transactions.TransactionManager) userDomainRepo.UserRepository {
+func NewCachedUserRepository(txManager transactions.TransactionManager, avatarPaths *userAdapter.AvatarPaths) userDomainRepo.UserRepository {
 	driver := config.Current().Cache.Driver
 	cacheTTL := 10 * time.Minute
 	tc := persistCache.NewTypedCacheWith[userCacheDTO](driver, "user", cacheTTL)
 	return &cachedUserRepository{
-		next:     userRepository.NewUserRepository(txManager),
-		cache:    tc,
-		cacheTTL: cacheTTL,
+		next:        userRepository.NewUserRepository(txManager, avatarPaths),
+		avatarPaths: avatarPaths,
+		cache:       tc,
+		cacheTTL:    cacheTTL,
 	}
 }
 
-func toDTO(u *model.User) *userCacheDTO {
+func (r *cachedUserRepository) toDTO(ctx context.Context, u *model.User) *userCacheDTO {
 	return &userCacheDTO{
 		ID:                  u.ID,
 		Telephone:           u.Telephone.Value(),
@@ -56,7 +59,7 @@ func toDTO(u *model.User) *userCacheDTO {
 		WxMiniProgramOpenID: u.WxMiniProgramOpenID.Value(),
 		WxOfficialOpenID:    u.WxOfficialOpenID.Value(),
 		Nickname:            u.Nickname,
-		Avatar:              u.Avatar.FullURL(),
+		Avatar:              r.avatarPaths.PublicURL(ctx, u.Avatar),
 		Status:              u.Status.Uint(),
 		CreatedAt:           u.CreatedAt,
 	}
@@ -119,7 +122,7 @@ func (r *cachedUserRepository) FindById(ctx context.Context, id uuid.UUID) (*mod
 	if err != nil || u == nil || u.ID == uuid.Nil {
 		return u, err
 	}
-	_ = r.cache.Set(ctx, base, *toDTO(u), r.cacheTTL, "user:"+u.ID.String())
+	_ = r.cache.Set(ctx, base, *r.toDTO(ctx, u), r.cacheTTL, "user:"+u.ID.String())
 	return u, nil
 }
 
@@ -132,7 +135,7 @@ func (r *cachedUserRepository) FindByTelephone(ctx context.Context, telephone st
 	if err != nil || u == nil || u.ID == uuid.Nil {
 		return u, err
 	}
-	_ = r.cache.Set(ctx, base, *toDTO(u), r.cacheTTL, "tel:"+telephone)
+	_ = r.cache.Set(ctx, base, *r.toDTO(ctx, u), r.cacheTTL, "tel:"+telephone)
 	return u, nil
 }
 
@@ -145,7 +148,7 @@ func (r *cachedUserRepository) FindByUnionId(ctx context.Context, unionId string
 	if err != nil || u == nil || u.ID == uuid.Nil {
 		return u, err
 	}
-	_ = r.cache.Set(ctx, base, *toDTO(u), r.cacheTTL, "union:"+unionId)
+	_ = r.cache.Set(ctx, base, *r.toDTO(ctx, u), r.cacheTTL, "union:"+unionId)
 	return u, nil
 }
 
@@ -159,7 +162,7 @@ func (r *cachedUserRepository) FindByOpenId(ctx context.Context, platform, openI
 	if err != nil || u == nil || u.ID == uuid.Nil {
 		return u, err
 	}
-	err = r.cache.Set(ctx, base, *toDTO(u), r.cacheTTL, tag)
+	err = r.cache.Set(ctx, base, *r.toDTO(ctx, u), r.cacheTTL, tag)
 	if err != nil {
 		logger.Error(ctx, "缓存失败", logger.ErrorField(err))
 	}

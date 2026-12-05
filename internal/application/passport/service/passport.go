@@ -34,23 +34,31 @@ type PassportApplicationService interface {
 	VerifyToken(ctx context.Context, cmd *command.VerifyTokenCommand) (map[string]any, error)
 }
 
+// AvatarURLResolver 为登录响应用当前请求的上下文解析头像访问地址。
+type AvatarURLResolver interface {
+	PublicURL(ctx context.Context, avatar userVO.Avatar) string
+}
+
 type passportApplicationService struct {
 	baseTraceSpanName string
 	userRepository    userRepository.UserRepository
 	userDomainService service.UserDomainService
 	adminRepository   permissionRepository.AdminRepository
+	avatarURLs        AvatarURLResolver
 }
 
 func NewPassportApplicationService(
 	userRepository userRepository.UserRepository,
 	userDomainService service.UserDomainService,
 	adminRepository permissionRepository.AdminRepository,
+	avatarURLs AvatarURLResolver,
 ) PassportApplicationService {
 	return &passportApplicationService{
 		baseTraceSpanName: "application.passport.service.PassportApplicationService",
 		userRepository:    userRepository,
 		userDomainService: userDomainService,
 		adminRepository:   adminRepository,
+		avatarURLs:        avatarURLs,
 	}
 }
 
@@ -351,7 +359,7 @@ func (svc *passportApplicationService) userLogin(ctx context.Context, cmd *comma
 		PlatformType: platformType,
 		UserId:       user.ID,
 		Telephone:    user.Telephone.Value(),
-		Avatar:       user.Avatar.Value(),
+		Avatar:       svc.avatarURLs.PublicURL(ctx, user.Avatar),
 	}, nil
 }
 
