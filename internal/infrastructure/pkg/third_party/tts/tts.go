@@ -9,8 +9,7 @@ import (
 
 // CreateTextToSpeech 创建文字转语音服务
 func CreateTextToSpeech(provider driver.Provider, config driver.TTSConfig) (driver.TextSpeechConverter, error) {
-	switch provider {
-	case driver.ProviderAliyun:
+	if provider == driver.ProviderAliyun {
 		return aliyun.NewTTS(config)
 	}
 	return nil, errors.New("文字转语音服务提供商类型错误")
@@ -18,8 +17,7 @@ func CreateTextToSpeech(provider driver.Provider, config driver.TTSConfig) (driv
 
 // CreateSpeechToText 创建语音转文字服务
 func CreateSpeechToText(provider driver.Provider) (driver.SpeechTextConverter, error) {
-	switch provider {
-	case driver.ProviderAliyun:
+	if provider == driver.ProviderAliyun {
 		return aliyun.NewSpeech()
 	}
 	return nil, errors.New("语音转文字服务提供商类型错误")

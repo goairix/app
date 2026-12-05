@@ -18,13 +18,6 @@ func (fr *flushRecorder) Flush() {
 	fr.flushed = true
 }
 
-type multiLineJSON struct{}
-
-func (multiLineJSON) MarshalJSON() ([]byte, error) {
-	// 返回包含真实换行符的 JSON，以测试 WriteDataLines 的逐行输出
-	return []byte("{\n\"a\":1,\n\"b\":2\n}"), nil
-}
-
 func TestNewSSEWriter_HeadersAndFlusher(t *testing.T) {
 	// 正常：支持 Flusher
 	fr := &flushRecorder{ResponseRecorder: httptest.NewRecorder()}

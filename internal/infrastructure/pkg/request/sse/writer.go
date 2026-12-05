@@ -91,10 +91,10 @@ func (w *Writer) Flush() {
 func (w *Writer) WriteEvent(event string, payload any, id string) error {
 	var builder strings.Builder
 	if id != "" {
-		builder.WriteString(fmt.Sprintf("id: %s\n", escapeSSEFieldValue(id)))
+		builder.WriteString("id: " + escapeSSEFieldValue(id) + "\n")
 	}
 
-	builder.WriteString(fmt.Sprintf("event: %s\n", escapeSSEFieldValue(event)))
+	builder.WriteString("event: " + escapeSSEFieldValue(event) + "\n")
 
 	data, err := sonic.Marshal(payload)
 	if err != nil {
@@ -131,7 +131,7 @@ func (w *Writer) WriteData(payload any) error {
 func (w *Writer) WriteDataWithID(payload any, id string) error {
 	var builder strings.Builder
 	if id != "" {
-		builder.WriteString(fmt.Sprintf("id: %s\n", escapeSSEFieldValue(id)))
+		builder.WriteString("id: " + escapeSSEFieldValue(id) + "\n")
 	}
 	data, err := sonic.Marshal(payload)
 	if err != nil {
@@ -160,17 +160,13 @@ func (w *Writer) WriteComment(comment string) error {
 
 // WriteRetry 设置浏览器自动重连的间隔（毫秒）
 func (w *Writer) WriteRetry(ms int) error {
-	var builder strings.Builder
-	builder.WriteString(fmt.Sprintf("retry: %d\n\n", ms))
-	_, err := w.write(helper.StringToBytes(builder.String()))
+	_, err := fmt.Fprintf(w.writer, "retry: %d\n\n", ms)
 	return err
 }
 
 // WriteID 仅写入id一条消息（用于同步Last-Event-ID游标）
 func (w *Writer) WriteID(id string) error {
-	var builder strings.Builder
-	builder.WriteString(fmt.Sprintf("id: %s\n\n", escapeSSEFieldValue(id)))
-	_, err := w.write(helper.StringToBytes(builder.String()))
+	_, err := fmt.Fprintf(w.writer, "id: %s\n\n", escapeSSEFieldValue(id))
 	return err
 }
 

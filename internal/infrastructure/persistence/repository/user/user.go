@@ -151,14 +151,6 @@ func (repo *userRepository) userFromModel(u *user.User) *model.User {
 	}
 }
 
-func (repo *userRepository) userListFromModel(userList []user.User) []model.User {
-	result := make([]model.User, len(userList))
-	for i, u := range userList {
-		result[i] = *repo.userFromModel(&u)
-	}
-	return result
-}
-
 func (repo *userRepository) toModel(u *model.User) *user.User {
 	return &user.User{
 		DistributedPrimaryKeyID: sharedModel.DistributedPrimaryKeyID{ID: u.ID},

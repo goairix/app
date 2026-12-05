@@ -158,25 +158,25 @@ func TestClientConnect_WithOptions(t *testing.T) {
 }
 
 func TestClientConnect_ErrorStatus(t *testing.T) {
-	// 400：返回 body 文本作为错误
-	ts400 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadRequest)
-		_, _ = w.Write([]byte("bad param"))
-	}))
-	defer ts400.Close()
+	for _, tc := range []struct {
+		status          int
+		body, wantError string
+	}{
+		{http.StatusBadRequest, "bad param", "bad param"},
+		{http.StatusInternalServerError, "", "unexpected status: 500 Internal Server Error"},
+	} {
+		t.Run(http.StatusText(tc.status), func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer ts.Close()
 
-	client := NewSSEClient()
-	_, _, _, err := client.Connect(context.Background(), ts400.URL)
-	assert.Error(t, err)
-	assert.Equal(t, "bad param", err.Error())
-
-	// 500：unexpected status
-	ts500 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer ts500.Close()
-
-	_, _, _, err = client.Connect(context.Background(), ts500.URL)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "unexpected status: 500")
+			events, errs, cancel, err := NewSSEClient().Connect(t.Context(), ts.URL)
+			assert.EqualError(t, err, tc.wantError)
+			assert.Nil(t, events)
+			assert.Nil(t, errs)
+			assert.Nil(t, cancel)
+		})
+	}
 }

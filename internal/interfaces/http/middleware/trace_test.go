@@ -26,7 +26,11 @@ func TestTraceHandlerCustomHeaders(t *testing.T) {
 	const spanID = "1122334455667788"
 	rec := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
-	defer tp.Shutdown(t.Context())
+	defer func() {
+		if err := tp.Shutdown(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
 	engine := gin.New()
 	handler := middleware.TraceHandler(engine, tp, "test", httptrace.WithLegacyHeaderNames("X-Request-Trace", "X-Request-Span"))
 	engine.GET("/", func(c *gin.Context) {
@@ -52,7 +56,11 @@ func TestTraceHandler(t *testing.T) {
 	}
 	rec := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
-	defer tp.Shutdown(t.Context())
+	defer func() {
+		if err := tp.Shutdown(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
 
 	engine := gin.New()
 	engine.Use(middleware.Recovery(), middleware.CORS())

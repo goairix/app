@@ -22,7 +22,6 @@ run:
     - builtin
     - scripts
     - uploads
-    - var
   # 跳过文件
   skip-files:
     - ".*\\.pb\\.go$"
@@ -40,6 +39,9 @@ output:
 
 # linter 设置
 linters:
+  exclusions:
+    paths:
+      - '^var/tmp/'
   disable-all: true
   enable:
     - errcheck
@@ -59,6 +61,9 @@ linters:
 
 # formatters 设置
 formatters:
+  exclusions:
+    paths:
+      - '^var/tmp/'
   enable:
     - gofmt
     - goimports

@@ -247,7 +247,7 @@ func (svc *passportApplicationService) userLogin(ctx context.Context, cmd *comma
 
 	switch cmd.GrantType {
 	case "wx_code": // 微信小程序code静默登录
-		_, openId, unionId, err := svc.getSessionKeyByCode(ctx, cmd.WxCode)
+		openId, unionId, err := svc.getWxIDsByCode(ctx, cmd.WxCode)
 		if err != nil {
 			return nil, err
 		}
@@ -280,7 +280,7 @@ func (svc *passportApplicationService) userLogin(ctx context.Context, cmd *comma
 		platformType = valueobject.PlatformWxMinioProgram
 
 	case "wx_telephone": // 小程序授权手机号
-		_, openId, unionId, err := svc.getSessionKeyByCode(ctx, cmd.WxCode)
+		openId, unionId, err := svc.getWxIDsByCode(ctx, cmd.WxCode)
 		if err != nil {
 			return nil, err
 		}
@@ -355,8 +355,8 @@ func (svc *passportApplicationService) userLogin(ctx context.Context, cmd *comma
 	}, nil
 }
 
-// getSessionKeyByCode 根据wx.login的code获取session_key
-func (svc *passportApplicationService) getSessionKeyByCode(ctx context.Context, code string) (sessionKey, openId, unionId string, err error) {
+// getWxIDsByCode 根据 wx.login 的 code 获取 OpenID 和 UnionID。
+func (svc *passportApplicationService) getWxIDsByCode(ctx context.Context, code string) (openID, unionID string, err error) {
 	cacheKey := redis.CacheKey("user:wx:login:code:" + code)
 	cacheClient := redis.CacheClient()
 
@@ -364,44 +364,32 @@ func (svc *passportApplicationService) getSessionKeyByCode(ctx context.Context, 
 		cacheSessionKey := cacheClient.Get(ctx, cacheKey).Val()
 		sessionCacheKey := "wx:mini_program_session_key:" + cacheSessionKey
 		session := cacheClient.HGetAll(ctx, sessionCacheKey).Val()
-		if o, ok := session["openid"]; ok {
-			openId = o
-		}
-		if u, ok := session["union_id"]; ok {
-			unionId = u
-		}
-		if s, ok := session["session_key"]; ok {
-			sessionKey = s
-		}
-	} else {
-		miniApp, clientErr := wx.MiniProgram()
-		if clientErr != nil {
-			logger.Error(ctx, passportErrors.ErrPassportGetWxUserFailed.Message, logger.ErrorField(clientErr))
-			return "", "", "", passportErrors.ErrPassportGetWxUserFailed.Wrap(clientErr)
-		}
-		session, sessionErr := miniApp.Auth().Code2Session(ctx, code)
-		if sessionErr != nil {
-			logger.Error(ctx, passportErrors.ErrPassportGetWxUserFailed.Message, logger.ErrorField(sessionErr))
-			return "", "", "", passportErrors.ErrPassportGetWxUserFailed.Wrap(sessionErr)
-		}
-
-		openId = session.OpenID
-		unionId = session.UnionID
-		sessionKey = session.SessionKey
-
-		cacheSessionKey := uuid.NewString()
-		sessionCacheKey := "wx:mini_program_session_key:" + cacheSessionKey
-
-		cacheClient.HMSet(ctx, sessionCacheKey, map[string]string{
-			"session_key": sessionKey,
-			"openid":      openId,
-			"union_id":    unionId,
-		})
-		cacheClient.Expire(ctx, sessionCacheKey, 30*time.Minute)
-		cacheClient.Set(ctx, cacheKey, cacheSessionKey, 30*time.Minute)
+		return session["openid"], session["union_id"], nil
 	}
 
-	return
+	miniApp, clientErr := wx.MiniProgram()
+	if clientErr != nil {
+		logger.Error(ctx, passportErrors.ErrPassportGetWxUserFailed.Message, logger.ErrorField(clientErr))
+		return "", "", passportErrors.ErrPassportGetWxUserFailed.Wrap(clientErr)
+	}
+	session, sessionErr := miniApp.Auth().Code2Session(ctx, code)
+	if sessionErr != nil {
+		logger.Error(ctx, passportErrors.ErrPassportGetWxUserFailed.Message, logger.ErrorField(sessionErr))
+		return "", "", passportErrors.ErrPassportGetWxUserFailed.Wrap(sessionErr)
+	}
+
+	cacheSessionKey := uuid.NewString()
+	sessionCacheKey := "wx:mini_program_session_key:" + cacheSessionKey
+
+	cacheClient.HMSet(ctx, sessionCacheKey, map[string]string{
+		"session_key": session.SessionKey,
+		"openid":      session.OpenID,
+		"union_id":    session.UnionID,
+	})
+	cacheClient.Expire(ctx, sessionCacheKey, 30*time.Minute)
+	cacheClient.Set(ctx, cacheKey, cacheSessionKey, 30*time.Minute)
+
+	return session.OpenID, session.UnionID, nil
 }
 
 func (svc *passportApplicationService) amsLogin(ctx context.Context, cmd *command.LoginCommand) (*model.AdminLoginInfo, error) {

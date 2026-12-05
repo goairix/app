@@ -132,25 +132,27 @@ func Metrics() gin.HandlerFunc {
 
 		ctx := context.Background()
 
-		commonAttrs := []attribute.KeyValue{
+		attrs := []attribute.KeyValue{
 			attribute.String("http.request.method", method),
 			attribute.String("http.route", route),
 		}
 
-		httpRequestsInflight.Add(ctx, 1, metric.WithAttributes(commonAttrs...))
+		inflightAttrs := metric.WithAttributes(attrs...)
+		httpRequestsInflight.Add(ctx, 1, inflightAttrs)
 
 		start := time.Now()
 
 		defer func() {
-			httpRequestsInflight.Add(ctx, -1, metric.WithAttributes(commonAttrs...))
+			httpRequestsInflight.Add(ctx, -1, inflightAttrs)
 
 			duration := time.Since(start).Seconds()
 			status := c.Writer.Status()
 
-			finalAttrs := append(commonAttrs, attribute.String("http.response.status_code", strconv.Itoa(status)))
+			attrs = append(attrs, attribute.String("http.response.status_code", strconv.Itoa(status)))
 
-			httpRequestCounter.Add(ctx, 1, metric.WithAttributes(finalAttrs...))
-			httpRequestDuration.Record(ctx, duration, metric.WithAttributes(finalAttrs...))
+			requestAttrs := metric.WithAttributes(attrs...)
+			httpRequestCounter.Add(ctx, 1, requestAttrs)
+			httpRequestDuration.Record(ctx, duration, requestAttrs)
 		}()
 
 		c.Next()

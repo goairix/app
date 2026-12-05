@@ -23,7 +23,11 @@ func TestOutgoingTraceWithExportDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer m.Shutdown(t.Context())
+	defer func() {
+		if err := m.Shutdown(t.Context()); err != nil {
+			t.Error(err)
+		}
+	}()
 	bag, err := baggage.Parse("tenant=sample")
 	if err != nil {
 		t.Fatal(err)

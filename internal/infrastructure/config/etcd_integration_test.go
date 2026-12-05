@@ -46,7 +46,11 @@ func TestEtcdPublishesAppConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer r.Close()
+	defer func() {
+		if err := r.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	if r.SourcePath != key || Current() != r.Config || r.Config.App.Name != "" || r.Config.App.Environment != "first" {
 		t.Fatal("initial remote merge or publication failed")
 	}
