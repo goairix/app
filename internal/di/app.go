@@ -9,10 +9,12 @@ import (
 	"sync"
 	"time"
 
+	"go.uber.org/zap"
+
 	"github.com/goairix/app/internal/di/provider"
 	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/migration"
 	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
-	"github.com/goairix/app/internal/infrastructure/pkg/cache"
 	"github.com/goairix/app/internal/infrastructure/pkg/mq"
 	"github.com/goairix/app/internal/infrastructure/pkg/redis"
 	"github.com/goairix/app/internal/infrastructure/pkg/storage"
@@ -24,7 +26,6 @@ import (
 	"github.com/goairix/app/internal/infrastructure/server/http"
 	"github.com/goairix/app/internal/infrastructure/server/websocket"
 	HTTP "github.com/goairix/app/internal/interfaces/http"
-	"go.uber.org/zap"
 )
 
 // App owns the startup snapshot, selected resource handles and enabled listeners.
@@ -43,7 +44,6 @@ type App struct {
 	WSServer              *websocket.Server
 	HealthServer          *health.Server
 	EventServer           *eventServer.Server
-	speechTokens          cache.Cache
 	*lifetime
 }
 
@@ -56,17 +56,22 @@ type lifetime struct {
 	closeErr     error
 }
 
-// InitApp loads the configuration before validating entries and opening their shared resources.
+// InitApp 加载启动配置，由 Wire 装配业务模块并创建已启用的服务。
 func InitApp(ctx context.Context) (*App, error) {
 	loaded, err := provider.ProvideConfig()
 	if err != nil {
 		return nil, err
 	}
-	return assemble(ctx, loaded.Config, serviceEntries(loaded.Config), loaded)
+	return assemble(ctx, loaded.Config, nil, loaded)
 }
 
-func assemble(ctx context.Context, cfg *config.Config, entries []entrySpec, loaded *config.LoadResult) (result *App, err error) {
+func assemble(ctx context.Context, cfg *config.Config, targets []string, loaded *config.LoadResult) (*App, error) {
 	owner := &lifetime{configResult: loaded}
+	return owner.build(ctx, func() (*App, error) { return initApp(ctx, cfg, targets, owner) })
+}
+
+// build transfers acquired resources to App on success and unwinds partial startup on error or panic.
+func (owner *lifetime) build(ctx context.Context, build func() (*App, error)) (result *App, err error) {
 	// A constructor may panic. Roll back immediately while preserving that panic for the caller.
 	defer func() {
 		if result != nil {
@@ -84,13 +89,12 @@ func assemble(ctx context.Context, cfg *config.Config, entries []entrySpec, load
 			err = errors.Join(err, closeErr)
 		}
 	}()
-	return initApp(ctx, cfg, entries, owner)
+	return build()
 }
 
-// NewApp mounts the selected entries in order, sharing the resources created by Wire.
+// NewApp holds the shared resources and enabled servers constructed by Wire.
 func NewApp(
 	ctx context.Context,
-	entries []entrySpec,
 	cfg *config.Config,
 	owner *lifetime,
 	logger *zap.Logger,
@@ -102,8 +106,20 @@ func NewApp(
 	routes *HTTP.HandlerRegistry,
 	httpServer *http.Server,
 	healthServer *health.Server,
+	grpcServer *grpc.Server,
+	wsServer *websocket.Server,
+	consumer *eventServer.Server,
 ) (*App, error) {
-	app := &App{
+	// Apply schema changes only after all configured resources have opened successfully.
+	if cfg.Database.Migration.Enabled {
+		if err := migration.Migrate(ctx, tx); err != nil {
+			return nil, fmt.Errorf("%s: %w", migrationSetting, err)
+		}
+		if err := migration.Seed(ctx, tx); err != nil {
+			return nil, fmt.Errorf("%s: %w", migrationSetting, err)
+		}
+	}
+	return &App{
 		Config:          cfg,
 		lifetime:        owner,
 		Monitor:         owner.monitor,
@@ -117,13 +133,10 @@ func NewApp(
 		HandlerRegistry: routes,
 		HTTPServer:      httpServer,
 		HealthServer:    healthServer,
-	}
-	for _, entry := range entries {
-		if err := entry.mount(ctx, app); err != nil {
-			return nil, fmt.Errorf("%s: %w", entry.name, err)
-		}
-	}
-	return app, nil
+		GRPCServer:      grpcServer,
+		WSServer:        wsServer,
+		EventServer:     consumer,
+	}, nil
 }
 
 // Servers returns the start order, omitting disabled listeners and consumers.

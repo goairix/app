@@ -8,6 +8,8 @@ import (
 
 	"github.com/goairix/app/internal/di/provider"
 	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/contracts"
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/driver"
 	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
 	"github.com/goairix/app/internal/infrastructure/pkg/mq"
 	"github.com/goairix/app/internal/infrastructure/pkg/redis"
@@ -36,7 +38,7 @@ func provideLogger(ctx context.Context, cfg *config.Config, _ requirements, owne
 }
 
 func provideDatabase(ctx context.Context, cfg *config.Config, req requirements, owner *lifetime) (transactions.TransactionManager, error) {
-	if !req.resources[componentSQL] {
+	if !req.database {
 		return nil, nil
 	}
 	tx, closePool, err := provider.ProvideDB(ctx, cfg)
@@ -51,14 +53,14 @@ func provideDatabase(ctx context.Context, cfg *config.Config, req requirements, 
 type redisRoles struct{ main, cache redis.Client }
 
 func provideRedis(ctx context.Context, cfg *config.Config, req requirements, owner *lifetime) (clients redisRoles, err error) {
-	if req.resources[componentCache] {
+	if req.cacheRedis {
 		clients.cache, err = redis.Open(ctx, cfg.Redis.Cache)
 		if err != nil {
 			return clients, fmt.Errorf("redis.cache: %w", err)
 		}
 		owner.own(clients.cache.Close)
 	}
-	if req.resources[componentMain] {
+	if req.mainRedis {
 		clients.main, err = redis.Open(ctx, cfg.Redis.Main)
 		if err != nil {
 			return clients, fmt.Errorf("redis.main: %w", err)
@@ -68,8 +70,24 @@ func provideRedis(ctx context.Context, cfg *config.Config, req requirements, own
 	return clients, nil
 }
 
+// provideProfileCache supplies the cache for the SQL-backed user repository and tracks its cleanup.
+func provideProfileCache(cfg *config.Config, tx transactions.TransactionManager, client redis.Client, owner *lifetime) contracts.Cache {
+	if tx == nil {
+		return nil
+	}
+	if cfg.Cache.Driver == "redis" {
+		if client == nil {
+			return nil
+		}
+		return driver.NewRedisWithClient(client, cfg.Redis.Cache.KeyPrefix)
+	}
+	memory := driver.NewMemoryCache()
+	owner.own(memory.Close)
+	return memory
+}
+
 func provideQueue(cfg *config.Config, req requirements, owner *lifetime) (*mq.Client, error) {
-	if !req.resources[componentMQ] {
+	if !req.queue {
 		return nil, nil
 	}
 	queue, err := provider.ProvideMessageQueue(cfg)
@@ -81,7 +99,7 @@ func provideQueue(cfg *config.Config, req requirements, owner *lifetime) (*mq.Cl
 }
 
 func provideStorage(cfg *config.Config, req requirements, clients redisRoles) (*storage.Storage, error) {
-	if !req.resources[componentStorage] {
+	if !req.storage {
 		return nil, nil
 	}
 	st, err := storage.Open(cfg, clients.main)
@@ -103,15 +121,8 @@ func provideGRPCClients(cfg *config.Config, req requirements, owner *lifetime) (
 	return clients, nil
 }
 
-func provideHTTPRoutes(cfg *config.Config) *HTTP.HandlerRegistry {
-	if !cfg.Server.HTTP.Enabled {
-		return nil
-	}
-	return &HTTP.HandlerRegistry{}
-}
-
 func provideHTTPServer(cfg *config.Config, routes *HTTP.HandlerRegistry) *http.Server {
-	if routes == nil {
+	if !cfg.Server.HTTP.Enabled {
 		return nil
 	}
 	return http.NewServer(cfg, routes)

@@ -2,55 +2,66 @@ package di
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
 
-	userEntity "github.com/goairix/app/internal/infrastructure/persistence/entity/user"
-	"github.com/goairix/app/internal/infrastructure/pkg/token"
-	"github.com/gorilla/websocket"
-
 	"github.com/gin-gonic/gin"
-	"github.com/goairix/app/internal/infrastructure/config"
 	source "github.com/goairix/config"
 	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
+
+	"github.com/goairix/app/internal/infrastructure/config"
+	userEntity "github.com/goairix/app/internal/infrastructure/persistence/entity/user"
+	"github.com/goairix/app/internal/infrastructure/pkg/token"
+	"github.com/goairix/app/internal/interfaces/http/dto/response/api"
+	"github.com/goairix/app/internal/interfaces/http/router"
 )
 
-// The same listener config supports the full app and a service with a single in-memory use case.
-func TestHTTPRequirementsFollowBusinessEntries(t *testing.T) {
-	cfg := loadAssemblyConfig(t, "server: {http: {enabled: true, host: 127.0.0.1}}\ndatabase: {enabled: false, migration: {enabled: false}}\nredis: {enabled: false}\nstorage: {enabled: false}\nmessage_queue: {enabled: false}\ngateway: {enabled: false}\n")
-	require.Panics(t, func() { _, _ = assemble(t.Context(), cfg, serviceEntries(cfg), nil) })
-	hello := entrySpec{name: "http.hello", mount: func(_ context.Context, a *App) error {
-		a.HandlerRegistry.Routes = append(a.HandlerRegistry.Routes, func(engine *gin.Engine) {
-			engine.GET("/hello", func(g *gin.Context) { g.String(200, "Hello, %s!", g.Query("name")) })
-		})
-		return nil
-	}}
-	app, err := assemble(t.Context(), cfg, []entrySpec{hello}, nil)
+// Both listeners can stay off while the same Wire-built passport use case authenticates against SQL.
+func TestPassportWithoutHTTPOrGRPC(t *testing.T) {
+	cfg := loadAssemblyConfig(t, migrationDatabase(t, false)+`server: {http: {enabled: false}, grpc: {enabled: false}}
+storage: {enabled: false}
+redis: {enabled: false}
+message_queue: {enabled: false}
+security: {jwt: {secret: passport-in-process-test}}
+`)
+	bootstrap, err := assemble(t.Context(), cfg, nil, nil)
+	require.NoError(t, err)
+	require.NoError(t, bootstrap.CloseResources(t.Context()))
+
+	standalone := *cfg
+	standalone.Database.Enabled = new(true)
+	standalone.Database.Migration.Enabled = false
+	app, err := assemble(t.Context(), &standalone, nil, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
-	require.Nil(t, app.TxManager)
+	require.Empty(t, app.Servers())
 	require.Nil(t, app.MessageQueue)
 	require.Nil(t, app.Storage)
 	require.Nil(t, app.RedisCache)
 	require.Nil(t, app.RedisMain)
-	require.Nil(t, app.GRPCClients)
-	require.Nil(t, app.Monitor)
-	require.NoError(t, app.HTTPServer.Start())
-	defer func() { require.NoError(t, app.HTTPServer.Stop(t.Context())) }()
-	resp, err := http.Get("http://" + app.HTTPServer.Addr() + "/hello?name=Goairix")
-	require.NoError(t, err)
-	defer func() { require.NoError(t, resp.Body.Close()) }()
-	data, err := io.ReadAll(resp.Body)
-	require.NoError(t, err)
-	require.Equal(t, 200, resp.StatusCode)
-	require.Equal(t, "Hello, Goairix!", string(data))
+
+	// Exercise the ordinary handler and its injected use case without binding a network socket.
+	engine := gin.New()
+	router.RegisterRouter(engine, app.HandlerRegistry)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/passport/login", strings.NewReader(`{"user_type":"ams","username":"admin","password":"12345678"}`))
+	req.Header.Set("Content-Type", "application/json")
+	engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var result api.Response[struct{ Token string }]
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &result))
+	require.Equal(t, api.CodeOk, result.Code, result.Message)
+	require.NotEmpty(t, result.Data.Token)
 }
 
 type startupSource struct{ closed int }
@@ -78,22 +89,31 @@ func TestStartupRollbackPreservesCause(t *testing.T) {
 			cause := errors.New("provider failure")
 			closeErr := errors.New("close failure")
 			var closed []int
-			entry := entrySpec{name: "test", mount: func(_ context.Context, a *App) error {
-				a.own(func() error { closed = append(closed, 1); return nil })
-				a.own(func() error { closed = append(closed, 2); return closeErr })
-				switch kind {
-				case "panic":
-					panic(cause)
-				case "error":
-					return cause
-				}
-				return nil
-			}}
-			create := func() (*App, error) { return assemble(t.Context(), loaded.Config, []entrySpec{entry}, loaded) }
+			owner := &lifetime{configResult: loaded}
+			create := func() (*App, error) {
+				return owner.build(t.Context(), func() (*App, error) {
+					app, err := initApp(t.Context(), loaded.Config, nil, owner)
+					if err != nil {
+						return nil, err
+					}
+					owner.own(func() error { closed = append(closed, 1); return nil })
+					owner.own(func() error { closed = append(closed, 2); return closeErr })
+					switch kind {
+					case "panic":
+						panic(cause)
+					case "error":
+						return nil, cause
+					}
+					return app, nil
+				})
+			}
 			switch kind {
 			case "invalid config":
-				entry.needs = []component{componentSQL}
-				require.Panics(t, func() { _, _ = create() })
+				bad := *loaded.Config
+				bad.Database.Migration.Enabled = true
+				require.Panics(t, func() {
+					_, _ = assemble(t.Context(), &bad, nil, loaded)
+				})
 				require.Empty(t, closed)
 			case "panic":
 				require.PanicsWithValue(t, cause, func() { _, _ = create() })
@@ -120,13 +140,13 @@ func TestStartupRollbackPreservesCause(t *testing.T) {
 // A WebSocket-only service still checks the SQL account when Redis, speech, file storage and MQ are off.
 func TestWebSocketHandshakeWithoutSpeech(t *testing.T) {
 	cfg := loadAssemblyConfig(t, migrationDatabase(t, false)+"server: {websocket: {enabled: true, host: 127.0.0.1}}\nredis: {enabled: false}\ncache: {driver: redis}\nsecurity: {jwt: {secret: handshake-test-secret}}\n")
-	app, err := assemble(t.Context(), cfg, serviceEntries(cfg), nil)
+	app, err := assemble(t.Context(), cfg, nil, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
 	require.Nil(t, app.RedisCache)
 	require.Nil(t, app.Storage)
 	require.Nil(t, app.MessageQueue)
-	require.Nil(t, app.speechTokens)
+	require.Nil(t, provideSpeechCache(cfg, nil))
 	id := uuid.New()
 	record := userEntity.User{Status: 1}
 	record.ID = id

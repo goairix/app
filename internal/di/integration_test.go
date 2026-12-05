@@ -2,7 +2,6 @@ package di
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"net"
 	"os"
@@ -15,6 +14,7 @@ import (
 	"github.com/goairix/rpc/metadata"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/connectivity"
@@ -46,7 +46,7 @@ func loadAssemblyConfig(t *testing.T, yaml string) *config.Config {
 	return cfg
 }
 
-func TestOutboundApplicationEntry(t *testing.T) {
+func TestOutboundClientWithoutGRPCServer(t *testing.T) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 	var calls atomic.Int32
@@ -88,28 +88,23 @@ func TestOutboundApplicationEntry(t *testing.T) {
 				defer func() { require.NoError(t, pub.Withdraw(ctx)) }()
 				require.NoError(t, pub.PublishGRPC(ctx, listener.Addr().String(), []metadata.ServiceRegisterMetadata{{ServiceName: svcName}}, nil))
 			}
-			var conn *grpc.ClientConn
-			var client healthpb.HealthClient
-			entries := []entrySpec{{name: "status.lookup", targets: []string{"accounts"}, mount: func(_ context.Context, app *App) error {
-				conn = app.GRPCClients.Conn("accounts")
-				client = healthpb.NewHealthClient(conn)
-				return nil
-			}}}
+			requested := []string{"accounts"}
 			if mode == "missing" {
-				_, err := resolveComponents(cfg, entries)
-				require.ErrorContains(t, err, "status.lookup")
+				_, err := resolveComponents(cfg, requested)
 				require.ErrorContains(t, err, "grpc_client.targets.accounts")
-				require.PanicsWithError(t, err.Error(), func() { _, _ = assemble(ctx, cfg, entries, nil) })
+				require.PanicsWithError(t, err.Error(), func() { _, _ = assemble(ctx, cfg, requested, nil) })
 				return
 			}
 			if mode == "unused" {
-				entries = nil
+				requested = nil
 			}
-			app, err := assemble(ctx, cfg, entries, nil)
+			app, err := assemble(ctx, cfg, requested, nil)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, app.CloseResources(context.Background())) })
 			require.Nil(t, app.GRPCServer)
 			if mode != "unused" {
+				conn := app.GRPCClients.Conn("accounts")
+				client := healthpb.NewHealthClient(conn)
 				before := calls.Load()
 				response, err := client.Check(ctx, &healthpb.HealthCheckRequest{}, grpc.WaitForReady(true))
 				require.NoError(t, err)
@@ -182,7 +177,7 @@ func TestMigrationAndConsumerAssembly(t *testing.T) {
 				host, port, err := net.SplitHostPort(probe.Addr().String())
 				require.NoError(t, err)
 				cfg := loadAssemblyConfig(t, consumer+fmt.Sprintf("database: {driver: postgres, host: %q, port: %s, migration: {enabled: false}}\n", host, port))
-				app, err := assemble(t.Context(), cfg, serviceEntries(cfg), nil)
+				app, err := assemble(t.Context(), cfg, nil, nil)
 				require.NoError(t, err)
 				defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
 				require.Nil(t, app.TxManager)
@@ -192,52 +187,31 @@ func TestMigrationAndConsumerAssembly(t *testing.T) {
 				return
 			}
 			cfg := loadAssemblyConfig(t, consumer+migrationDatabase(t, kind == "broken-migration"))
-			entries := serviceEntries(cfg)
-			var pool *sql.DB
-			// Capture the real pool at the same boundary where a migration failure transfers ownership to rollback.
-			require.Equal(t, "database.migration.enabled", entries[0].name)
-			migrate := entries[0].mount
-			entries[0].mount = func(ctx context.Context, app *App) error {
-				var err error
-				pool, err = app.TxManager.GetTx(ctx).DB()
-				if err != nil {
-					return err
-				}
-				return migrate(ctx, app)
-			}
 			if kind == "consumer-and-sql" {
-				entries = append(entries, entrySpec{name: "check seed", needs: []component{componentSQL}, mount: func(ctx context.Context, app *App) error {
-					reused, err := app.TxManager.GetTx(ctx).DB()
-					if err != nil {
-						return err
-					}
-					require.Same(t, pool, reused)
-					var count int
-					err = reused.QueryRowContext(ctx, "SELECT COUNT(*) FROM ams_admin WHERE username = 'admin'").Scan(&count)
-					if err != nil {
-						return err
-					}
-					require.Equal(t, 1, count)
-					return nil
-				}})
+				on := true
+				cfg.Database.Enabled = &on
 			}
-			mounted := false
+			app, err := assemble(t.Context(), cfg, nil, nil)
 			if kind == "broken-migration" {
-				// The event entry follows migration and must remain unmounted after a real SQL error.
-				require.Equal(t, "event.file_uploaded", entries[1].name)
-				event := entries[1].mount
-				entries[1].mount = func(ctx context.Context, app *App) error { mounted = true; return event(ctx, app) }
-			}
-			app, err := assemble(t.Context(), cfg, entries, nil)
-			if kind == "broken-migration" {
-				require.False(t, mounted)
-				require.Error(t, err)
+				require.ErrorContains(t, err, migrationSetting)
 				require.Nil(t, app)
-				require.NotNil(t, pool)
-				require.ErrorContains(t, pool.PingContext(t.Context()), "closed")
+				// The failed pool must release every connection to the temporary database.
+				admin, err := pgx.Connect(t.Context(), os.Getenv("APP_TEST_MIGRATION_POSTGRES_DSN"))
+				require.NoError(t, err)
+				defer func() { require.NoError(t, admin.Close(context.Background())) }()
+				require.EventuallyWithT(t, func(c *assert.CollectT) {
+					var count int
+					require.NoError(c, admin.QueryRow(t.Context(), "SELECT COUNT(*) FROM pg_stat_activity WHERE datname = $1", cfg.Database.Database).Scan(&count))
+					require.Zero(c, count)
+				}, 3*time.Second, 20*time.Millisecond)
 			} else {
 				require.NoError(t, err)
 				defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
+				pool, err := app.TxManager.GetTx(t.Context()).DB()
+				require.NoError(t, err)
+				var count int
+				require.NoError(t, pool.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM ams_admin WHERE username = 'admin'").Scan(&count))
+				require.Equal(t, 1, count)
 				require.NoError(t, app.EventServer.Start())
 				require.NoError(t, app.EventServer.Stop(t.Context()))
 			}
@@ -266,7 +240,7 @@ storage: {enabled: true, driver: local, local: {root_path: uploads, multipart_st
 message_queue: {enabled: false}
 redis: {enabled: false}
 `)
-	app, err := assemble(t.Context(), cfg, serviceEntries(cfg), nil)
+	app, err := assemble(t.Context(), cfg, nil, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
 	require.Nil(t, app.HTTPServer)

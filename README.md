@@ -213,9 +213,9 @@ app 默认关闭网关接入。`gateway.enabled: false` 时，app 跳过网关�
 
 ### 依赖注入
 
-在 `internal/di/components.go` 为每个业务入口声明必需组件、出站 gRPC 目标和装配函数。启动时统一校验，再为所选入口共享连接。新增入口的 Wire 构造函数放在 `internal/di/wire.go`，在 `internal/di/entries.go` 挂载到对应协议。变更后运行 `make wire`。
+应用只有一个 Wire 注入函数 `internal/di/wire.go` 中的 `initApp`。各业务模块在 `internal/di/modules/` 维护自己的 provider set。后台任务也可以通过构造函数注入相同的应用服务。
 
-`grpc_client.targets` 按逻辑名称配置下游。例如，`accounts: {mode: fixed, address: "127.0.0.1:9000"}` 直连地址，`accounts: {mode: discovery, service_name: "user.MemberService"}` 使用发现服务。仅声明使用 `accounts` 的入口会取得该连接。两种模式均可以单独关闭本地 gRPC 监听和发布。
+`grpc_client.targets` 按逻辑名称配置下游。例如，`accounts: {mode: fixed, address: "127.0.0.1:9000"}` 直连地址，`accounts: {mode: discovery, service_name: "user.MemberService"}` 使用发现服务。按业务需要将目标名传给启动装配；没有出站调用的服务使用空列表。两种模式均可以单独关闭本地 gRPC 监听和发布。
 
 ## 📊 可观测性
 
@@ -291,7 +291,7 @@ docker run -p 8080:8080 app-service
 
 业务构造函数放进 `internal/di/modules/` 对应模块的 Wire provider set。已有入口新增依赖时，更新 provider 或接口绑定，运行 `make wire`。Wire 会沿 handler、应用服务、领域服务和仓储推导构造顺序。
 
-新增可选入口时，在 `internal/di/components.go` 声明启用条件和必需资源。Wire 的注入声明统一在 `internal/di/wire.go`。各入口复用应用已打开的连接池，只有启用的入口才会构造业务依赖。
+HTTP 路由和 gRPC 服务分别在接口层注册。协议开关控制监听和发布，业务模块的 provider set 不随协议开关切换。
 
 ### 最佳实践
 
@@ -315,7 +315,7 @@ docker run -p 8080:8080 app-service
 
 ## 可选组件与内存 MQ 迁移
 
-启动时只为已启用的业务入口装配依赖。显式关闭业务必需的组件会在监听和注册前触发 panic，错误包含入口和配置键。数据库迁移本身也需要 SQL。仅运行健康监听时请关闭迁移。
+数据库、存储和 MQ 可由各自的开关单独启用，供后台业务复用。旧配置省略数据库或存储开关时，按迁移和已启用协议的需要打开资源。协议或迁移缺少必需组件时，启动会在监听和发布前报出对应配置键。仅运行健康监听时，请关闭迁移和用不到的组件。
 
 旧配置省略 `message_queue.enabled` 或设置为 `false` 时曾使用内存队列。升级前应为仍需内存收发的服务设置以下配置，新旧版本均支持：
 

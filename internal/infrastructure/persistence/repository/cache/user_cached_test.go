@@ -4,8 +4,6 @@ import (
 	"context"
 	"testing"
 
-	"github.com/goairix/app/internal/infrastructure/persistence/cache/driver"
-
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -13,6 +11,8 @@ import (
 	"github.com/goairix/app/internal/domain/user/model"
 	"github.com/goairix/app/internal/domain/user/repository"
 	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/driver"
+	userRepo "github.com/goairix/app/internal/infrastructure/persistence/repository/user"
 )
 
 // profileStore 在旧资料加载后、缓存回填前模拟一次状态更新。
@@ -34,6 +34,10 @@ func (s *profileStore) FindById(context.Context, uuid.UUID) (*model.User, error)
 func (s *profileStore) ChangeStatus(_ context.Context, _ uuid.UUID, status sharedVO.BinaryStatus) error {
 	s.user.Status = status
 	return nil
+}
+
+func TestUserRepositoryWithoutCache(t *testing.T) {
+	require.IsType(t, userRepo.NewUserRepository(nil, nil), NewCachedUserRepository(nil, nil, nil))
 }
 
 func TestProfileLoadCannotRestoreInvalidatedStatus(t *testing.T) {

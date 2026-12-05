@@ -40,11 +40,16 @@ type cachedUserRepository struct {
 	avatarPaths *userAdapter.AvatarPaths
 }
 
+// NewCachedUserRepository 仅在有缓存后端时缓存用户资料，认证查询始终使用 SQL。
 func NewCachedUserRepository(txManager transactions.TransactionManager, avatarPaths *userAdapter.AvatarPaths, backend contracts.Cache) userDomainRepo.UserRepository {
+	repo := userRepository.NewUserRepository(txManager, avatarPaths)
+	if backend == nil {
+		return repo
+	}
 	cacheTTL := 10 * time.Minute
 	tc := persistCache.NewTypedCache[userCacheDTO]("user", backend).WithDefaultTTL(cacheTTL)
 	return &cachedUserRepository{
-		UserRepository: userRepository.NewUserRepository(txManager, avatarPaths),
+		UserRepository: repo,
 		avatarPaths:    avatarPaths,
 		cache:          tc,
 		cacheTTL:       cacheTTL,

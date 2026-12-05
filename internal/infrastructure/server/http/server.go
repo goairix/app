@@ -75,6 +75,10 @@ func (s *Server) Start() error {
 		engine.Use(middleware.Metrics())
 	}
 
+	if s.config.Storage.Driver == "local" && s.config.Storage.Local.StaticEnabled {
+		engine.Static("/uploads", "./uploads")
+	}
+
 	// 注册路由
 	router.RegisterRouter(engine, s.handlerRegistry)
 

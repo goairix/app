@@ -3,8 +3,9 @@ package di
 import (
 	"testing"
 
-	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/stretchr/testify/require"
+
+	"github.com/goairix/app/internal/infrastructure/config"
 )
 
 func TestComponentRequirements(t *testing.T) {
@@ -39,11 +40,10 @@ func TestComponentRequirements(t *testing.T) {
 			cfg.Redis.Enabled = &off
 			cfg.Storage.Enabled = &off
 			tc.configure(cfg)
-			req, err := resolveComponents(cfg, serviceEntries(cfg))
+			req, err := resolveComponents(cfg, nil)
 			if tc.want == nil {
 				require.NoError(t, err)
-				require.Empty(t, req.resources)
-				require.Empty(t, req.targets)
+				require.Equal(t, requirements{}, req)
 				return
 			}
 			require.Error(t, err)
@@ -52,4 +52,19 @@ func TestComponentRequirements(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Component switches are independent of the inbound listeners, including for workers.
+func TestStandaloneComponentSwitches(t *testing.T) {
+	on := true
+	cfg := &config.Config{}
+	cfg.Database.Enabled = &on
+	cfg.Storage.Enabled = &on
+	cfg.Redis.Enabled = &on
+	cfg.MessageQueue.Enabled = true
+	cfg.Storage.Driver = "local"
+	cfg.Storage.Local.MultipartStorage = "redis"
+	req, err := resolveComponents(cfg, nil)
+	require.NoError(t, err)
+	require.Equal(t, requirements{database: true, storage: true, queue: true, mainRedis: true, cacheRedis: true}, req)
 }

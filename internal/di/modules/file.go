@@ -6,6 +6,7 @@ import (
 	fileDecorator "github.com/goairix/app/internal/application/file/decorator"
 	"github.com/goairix/app/internal/application/file/event/handler"
 	fileApplicationService "github.com/goairix/app/internal/application/file/service"
+	"github.com/goairix/app/internal/di/provider"
 	fileRepository "github.com/goairix/app/internal/infrastructure/persistence/repository/file"
 	fileGRPCService "github.com/goairix/app/internal/interfaces/grpc/service"
 	"github.com/goairix/app/internal/interfaces/http/handler/file"
@@ -13,6 +14,13 @@ import (
 
 // FileModuleSet 文件模块依赖注入聚合
 var FileModuleSet = wire.NewSet(
+	// 文件上传所需的存储、策略、事务和事件端口
+	provider.ProvideFileStoragePort,
+	provider.ProvideFilePolicyPort,
+	provider.ProvideEventBus,
+	provider.ProvideEventPublisherPort,
+	provider.ProvideTransactionManagerPort,
+
 	// 仓储层
 	fileRepository.NewFileRepository,
 	fileRepository.NewUploaderRepository,

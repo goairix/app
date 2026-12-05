@@ -3,7 +3,7 @@ package config
 import "github.com/spf13/viper"
 
 type Storage struct {
-	// Enabled allows this component when requested. Nil preserves legacy configurations.
+	// Enabled 控制组件是否初始化。未配置时沿用旧配置的按需加载行为。
 	Enabled   *bool        `mapstructure:"enabled"`
 	Driver    string       `mapstructure:"driver"`
 	CdnDomain string       `mapstructure:"cdn_domain"`

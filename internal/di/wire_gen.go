@@ -8,12 +8,12 @@ package di
 
 import (
 	"context"
-	"github.com/gin-gonic/gin"
 	"github.com/goairix/app/internal/application/file/decorator"
 	"github.com/goairix/app/internal/application/file/event/handler"
 	service3 "github.com/goairix/app/internal/application/file/service"
 	service2 "github.com/goairix/app/internal/application/passport/service"
-	event2 "github.com/goairix/app/internal/di/event"
+	"github.com/goairix/app/internal/di/event"
+	"github.com/goairix/app/internal/di/modules"
 	"github.com/goairix/app/internal/di/provider"
 	"github.com/goairix/app/internal/domain/user/service"
 	"github.com/goairix/app/internal/infrastructure/adapter/user"
@@ -22,22 +22,19 @@ import (
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/file"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/permission"
 	user2 "github.com/goairix/app/internal/infrastructure/persistence/repository/user"
-	"github.com/goairix/app/internal/infrastructure/server/event"
-	"github.com/goairix/app/internal/infrastructure/server/grpc"
-	"github.com/goairix/app/internal/infrastructure/server/websocket"
-	grpc2 "github.com/goairix/app/internal/interfaces/grpc"
+	"github.com/goairix/app/internal/interfaces/grpc"
 	service4 "github.com/goairix/app/internal/interfaces/grpc/service"
+	"github.com/goairix/app/internal/interfaces/http"
 	file2 "github.com/goairix/app/internal/interfaces/http/handler/file"
 	"github.com/goairix/app/internal/interfaces/http/handler/passport"
-	"github.com/goairix/app/internal/interfaces/http/router"
-	websocket2 "github.com/goairix/app/internal/interfaces/websocket"
+	"github.com/goairix/app/internal/interfaces/websocket"
 )
 
 // Injectors from wire.go:
 
-// initApp 装配已启用入口共用的基础设施和服务。
-func initApp(ctx context.Context, cfg *config.Config, entries []entrySpec, owner *lifetime) (*App, error) {
-	diRequirements := requiredComponents(cfg, entries)
+// initApp 装配业务模块、基础设施和已启用的协议服务。
+func initApp(ctx context.Context, cfg *config.Config, targets []string, owner *lifetime) (*App, error) {
+	diRequirements := requiredComponents(cfg, targets)
 	logger, err := provideLogger(ctx, cfg, diRequirements, owner)
 	if err != nil {
 		return nil, err
@@ -62,86 +59,45 @@ func initApp(ctx context.Context, cfg *config.Config, entries []entrySpec, owner
 	if err != nil {
 		return nil, err
 	}
-	handlerRegistry := provideHTTPRoutes(cfg)
-	server := provideHTTPServer(cfg, handlerRegistry)
-	healthServer := provideHealthServer(cfg)
-	app, err := NewApp(ctx, entries, cfg, owner, logger, transactionManager, diRedisRoles, client, storage, grpcClients, handlerRegistry, server, healthServer)
-	if err != nil {
-		return nil, err
-	}
-	return app, nil
-}
-
-// 以下 injector 只在对应入口启用时调用，复用 initApp 已打开的资源。
-func wirePassport(app *App) func(*gin.Engine) {
-	transactionManager := app.TxManager
-	storage := app.Storage
 	avatarPaths := user.NewAvatarPaths(storage)
-	configConfig := app.Config
-	client := app.RedisCache
-	diLifetime := app.lifetime
-	contractsCache := provideProfileCache(configConfig, client, diLifetime)
+	redisClient := diRedisRoles.cache
+	contractsCache := provideProfileCache(cfg, transactionManager, redisClient, owner)
 	userRepository := cache.NewCachedUserRepository(transactionManager, avatarPaths, contractsCache)
 	userDomainService := service.NewUserDomainService(userRepository)
 	adminRepository := permission.NewAdminRepository(transactionManager)
-	weChatLogin := provideWeChatLogin(configConfig, client)
+	weChatLogin := modules.ProvideWeChatLogin(cfg, redisClient)
 	passportApplicationService := service2.NewPassportApplicationService(userRepository, userDomainService, adminRepository, avatarPaths, weChatLogin)
-	handler := passport.NewPassportHandler(passportApplicationService)
-	v := router.Passport(handler)
-	return v
-}
-
-func wireUpload(app *App) func(*gin.Engine) {
-	transactionManager := app.TxManager
-	storage := app.Storage
+	passportHandler := passport.NewPassportHandler(passportApplicationService)
 	fileRepository := file.NewFileRepository(transactionManager, storage)
 	uploaderRepository := file.NewUploaderRepository(transactionManager)
 	fileStorage := provider.ProvideFileStoragePort(storage)
-	configConfig := app.Config
-	filePolicy := provider.ProvideFilePolicyPort(configConfig)
+	filePolicy := provider.ProvideFilePolicyPort(cfg)
 	uploaderDomainService := decorator.NewUploaderDomainServiceWithTracing(fileRepository, uploaderRepository, fileStorage, filePolicy)
-	client := app.MessageQueue
 	bus := provider.ProvideEventBus(client)
 	eventPublisher := provider.ProvideEventPublisherPort(bus)
 	portTransactionManager := provider.ProvideTransactionManagerPort(transactionManager)
 	uploaderApplicationService := service3.NewUploaderApplicationService(uploaderDomainService, eventPublisher, portTransactionManager, fileRepository, uploaderRepository, fileStorage)
 	uploaderHandler := file2.NewUploaderHandler(uploaderApplicationService)
-	v := router.Upload(uploaderHandler)
-	return v
-}
-
-func wireFileGRPC(app *App) *grpc.Server {
-	configConfig := app.Config
-	transactionManager := app.TxManager
-	storage := app.Storage
-	fileRepository := file.NewFileRepository(transactionManager, storage)
+	handlerRegistry := http.NewHandlerRegistry(passportHandler, uploaderHandler)
+	server := provideHTTPServer(cfg, handlerRegistry)
+	healthServer := provideHealthServer(cfg)
 	fileDomainService := decorator.NewFileDomainServiceWithTracing(fileRepository)
 	fileApplicationService := service3.NewFileApplicationService(fileDomainService)
 	fileService := service4.NewFileService(fileApplicationService)
-	serviceRegistry := grpc2.NewServiceRegistry(fileService)
-	server := grpc.NewServer(configConfig, serviceRegistry)
-	return server
-}
-
-func wireWebSocket(app *App) *websocket.Server {
-	configConfig := app.Config
-	transactionManager := app.TxManager
+	serviceRegistry := grpc.NewServiceRegistry(fileService)
+	grpcServer := provideGRPCServer(cfg, serviceRegistry)
 	accountStatusReader := user2.NewAccountStatusReader(transactionManager)
-	adminRepository := permission.NewAdminRepository(transactionManager)
-	tokenVerifier := provider.ProvideWebSocketVerifier(accountStatusReader, adminRepository)
-	webSocket := websocket2.NewWebSocket(tokenVerifier)
-	cacheCache := app.speechTokens
-	server := websocket.NewServer(configConfig, webSocket, cacheCache)
-	return server
-}
-
-func wireEvents(app *App) *event.Server {
-	configConfig := app.Config
-	client := app.MessageQueue
-	logger := app.Logger
-	consumerService := provider.ProvideEventConsumerService(client, logger)
+	tokenVerifier := modules.ProvideWebSocketVerifier(accountStatusReader, adminRepository)
+	webSocket := websocket.NewWebSocket(tokenVerifier)
+	cacheCache := provideSpeechCache(cfg, redisClient)
+	websocketServer := provideWebSocketServer(cfg, webSocket, cacheCache)
+	consumerService := provider.ProvideEventConsumerService(cfg, client, logger)
 	fileUploadedHandler := handler.NewFileUploadedHandler()
-	handlerRegistry := event2.NewHandlerRegistry(fileUploadedHandler)
-	server := event.NewEventServer(configConfig, consumerService, handlerRegistry)
-	return server
+	eventHandlerRegistry := event.NewHandlerRegistry(fileUploadedHandler)
+	eventServer := provideEventServer(cfg, consumerService, eventHandlerRegistry)
+	app, err := NewApp(ctx, cfg, owner, logger, transactionManager, diRedisRoles, client, storage, grpcClients, handlerRegistry, server, healthServer, grpcServer, websocketServer, eventServer)
+	if err != nil {
+		return nil, err
+	}
+	return app, nil
 }

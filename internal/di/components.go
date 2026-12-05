@@ -1,128 +1,87 @@
 package di
 
 import (
-	"context"
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/goairix/app/internal/infrastructure/config"
 )
 
-// component identifies a shared resource (Redis roles use independent connections).
-type component string
+const migrationSetting = "database.migration.enabled"
 
-const (
-	componentSQL         component = "database.enabled"
-	componentStorage     component = "storage.enabled"
-	componentMQ          component = "message_queue.enabled"
-	componentMain        component = "redis.main"
-	componentCache       component = "redis.cache"
-	componentSpeechCache component = "cache.driver"
-)
-
-// entrySpec keeps each entry's construction next to its required resources and downstreams.
-type entrySpec struct {
-	name    string
-	needs   []component
-	targets []string
-	mount   func(context.Context, *App) error
-}
-
-// serviceEntries selects business constructors from the startup snapshot, before opening any resource.
-func serviceEntries(cfg *config.Config) []entrySpec {
-	var entries []entrySpec
-	if cfg.Database.Migration.Enabled {
-		entries = append(entries, entrySpec{name: "database.migration.enabled", needs: []component{componentSQL}, mount: runMigration})
-	}
-	if cfg.Server.HTTP.Enabled {
-		entries = append(entries,
-			entrySpec{name: "http.passport", needs: []component{componentSQL, componentStorage, componentCache}, mount: mountPassport},
-			entrySpec{name: "http.upload", needs: []component{componentSQL, componentStorage, componentMQ}, mount: mountUpload},
-		)
-		if cfg.Storage.Driver == "local" && cfg.Storage.Local.StaticEnabled {
-			entries = append(entries, entrySpec{name: "http.static", needs: []component{componentStorage}, mount: mountStatic})
-		}
-	}
-	if cfg.Server.GRPC.Enabled {
-		entries = append(entries, entrySpec{name: "grpc.file", needs: []component{componentSQL, componentStorage}, mount: mountFileGRPC})
-	}
-	if cfg.Server.WebSocket.Enabled {
-		if cfg.ThirdParty.TTS.SpeechProvider == "aliyun" {
-			entries = append(entries, entrySpec{name: "websocket.speech", needs: []component{componentSpeechCache}, mount: mountSpeech})
-		}
-		entries = append(entries, entrySpec{name: "websocket.auth", needs: []component{componentSQL}, mount: mountWebSocket})
-	}
-	if cfg.Server.Event.Enabled {
-		entries = append(entries, entrySpec{name: "event.file_uploaded", needs: []component{componentMQ}, mount: mountConsumer})
-	}
-	return entries
-}
-
-// requirements is the union of the resources and outbound connections requested by selected entries.
+// requirements records which shared clients to open before the application starts.
 type requirements struct {
-	resources map[component]bool
-	targets   []string
+	database, storage, queue bool
+	mainRedis, cacheRedis    bool
+	targets                  []string
 }
 
-func resolveComponents(cfg *config.Config, entries []entrySpec) (requirements, error) {
-	req := requirements{resources: make(map[component]bool)}
-	var conflicts []error
-	allowed := func(flag *bool) bool { return flag == nil || *flag }
-	for _, entry := range entries {
-		for _, need := range entry.needs {
-			req.resources[need] = true
-			var missing string
-			switch need {
-			case componentSQL:
-				if !allowed(cfg.Database.Enabled) {
-					missing = string(need)
-				}
-			case componentStorage:
-				if !allowed(cfg.Storage.Enabled) {
-					missing = string(need)
-				} else if cfg.Storage.Driver == "local" && cfg.Storage.Local.MultipartStorage == "redis" {
-					req.resources[componentMain] = true
-					if !allowed(cfg.Redis.Enabled) {
-						missing = "redis.enabled (storage.local.multipart_storage=redis)"
-					}
-				}
-			case componentMQ:
-				if !cfg.MessageQueue.Enabled {
-					missing = string(need)
-				} else if cfg.MessageQueue.Driver == "redis" && !allowed(cfg.Redis.Enabled) {
-					missing = "redis.enabled (message_queue.driver=redis)"
-				}
-			case componentSpeechCache:
-				switch cfg.Cache.Driver {
-				case "memory":
-				case "redis":
-					req.resources[componentCache] = true
-					if !allowed(cfg.Redis.Enabled) {
-						missing = "redis.enabled (cache.driver=redis)"
-					}
-				default:
-					conflicts = append(conflicts, fmt.Errorf("%s: unsupported cache.driver %q", entry.name, cfg.Cache.Driver))
-				}
-			case componentCache, componentMain:
-				if !allowed(cfg.Redis.Enabled) {
-					missing = "redis.enabled (" + string(need) + ")"
-				}
-			default:
-				conflicts = append(conflicts, fmt.Errorf("%s: unknown component %q", entry.name, need))
-			}
-			if missing != "" {
-				conflicts = append(conflicts, fmt.Errorf("%s requires %s", entry.name, missing))
-			}
+// Explicit component settings also apply to workers without an inbound listener.
+// Older configurations omit the switches and acquire only the resources needed by their services.
+func resolveComponents(cfg *config.Config, targets []string) (requirements, error) {
+	http, grpc := cfg.Server.HTTP.Enabled, cfg.Server.GRPC.Enabled
+	ws, events := cfg.Server.WebSocket.Enabled, cfg.Server.Event.Enabled
+	enabled := func(setting *bool, legacy bool) bool {
+		if setting != nil {
+			return *setting
 		}
-		for _, name := range entry.targets {
-			if err := cfg.ValidateGRPCTarget(name); err != nil {
-				conflicts = append(conflicts, fmt.Errorf("%s: %w", entry.name, err))
-			}
-			if !slices.Contains(req.targets, name) {
-				req.targets = append(req.targets, name)
-			}
+		return legacy
+	}
+	req := requirements{
+		database: enabled(cfg.Database.Enabled, cfg.Database.Migration.Enabled || http || grpc || ws),
+		storage:  enabled(cfg.Storage.Enabled, http || grpc),
+		queue:    cfg.MessageQueue.Enabled,
+		targets:  targets,
+	}
+	speech := ws && cfg.ThirdParty.TTS.SpeechProvider == "aliyun"
+	redisAllowed := enabled(cfg.Redis.Enabled, true)
+	redisMultipart := req.storage && cfg.Storage.Driver == "local" && cfg.Storage.Local.MultipartStorage == "redis"
+	req.mainRedis = redisMultipart && redisAllowed
+	// Explicit Redis configuration also enables profile caching and WeChat login for a SQL-backed worker.
+	standaloneCache := req.database && cfg.Redis.Enabled != nil
+	req.cacheRedis = redisAllowed && (standaloneCache || http || (speech && cfg.Cache.Driver == "redis"))
+
+	var conflicts []error
+	check := func(needed, available bool, caller, setting string) {
+		if needed && !available {
+			conflicts = append(conflicts, fmt.Errorf("%s requires %s", caller, setting))
+		}
+	}
+	check(cfg.Database.Migration.Enabled, req.database, migrationSetting, "database.enabled")
+	check(http, req.database, "http.passport", "database.enabled")
+	check(http, req.storage, "http.passport", "storage.enabled")
+	check(http, req.cacheRedis, "http.passport", "redis.enabled (redis.cache)")
+	check(http, req.database, "http.upload", "database.enabled")
+	check(http, req.storage, "http.upload", "storage.enabled")
+	check(http, req.queue, "http.upload", "message_queue.enabled")
+	check(grpc, req.database, "grpc.file", "database.enabled")
+	check(grpc, req.storage, "grpc.file", "storage.enabled")
+	check(ws, req.database, "websocket.auth", "database.enabled")
+	check(events, req.queue, "event.file_uploaded", "message_queue.enabled")
+	check(redisMultipart, redisAllowed, "storage.local.multipart_storage=redis", "redis.enabled")
+	check(req.queue && cfg.MessageQueue.Driver == "redis", redisAllowed, "message_queue.driver=redis", "redis.enabled")
+	if speech {
+		switch cfg.Cache.Driver {
+		case "memory":
+		case "redis":
+			check(true, redisAllowed, "websocket.speech", "redis.enabled (cache.driver=redis)")
+		default:
+			conflicts = append(conflicts, fmt.Errorf("websocket.speech: unsupported cache.driver %q", cfg.Cache.Driver))
+		}
+	}
+	for _, name := range targets {
+		if err := cfg.ValidateGRPCTarget(name); err != nil {
+			conflicts = append(conflicts, err)
 		}
 	}
 	return req, errors.Join(conflicts...)
+}
+
+// requiredComponents fails before a provider opens resources or a server publishes its endpoint.
+func requiredComponents(cfg *config.Config, targets []string) requirements {
+	req, err := resolveComponents(cfg, targets)
+	if err != nil {
+		panic(err)
+	}
+	return req
 }

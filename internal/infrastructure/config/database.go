@@ -8,7 +8,7 @@ import (
 
 // DatabaseConfig 数据库配置
 type DatabaseConfig struct {
-	// Enabled allows this component when requested. Nil preserves legacy configurations.
+	// Enabled 控制组件是否初始化。未配置时沿用旧配置的按需加载行为。
 	Enabled         *bool         `mapstructure:"enabled"`
 	Migration       Migration     `mapstructure:"migration"`
 	Driver          string        `mapstructure:"driver"`
