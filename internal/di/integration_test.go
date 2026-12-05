@@ -92,13 +92,13 @@ func TestOutboundClientWithoutGRPCServer(t *testing.T) {
 			if mode == "missing" {
 				_, err := resolveComponents(cfg, requested)
 				require.ErrorContains(t, err, "grpc_client.targets.accounts")
-				require.PanicsWithError(t, err.Error(), func() { _, _ = assemble(ctx, cfg, requested, nil) })
+				require.PanicsWithError(t, err.Error(), func() { _, _ = assemble(ctx, cfg, requested) })
 				return
 			}
 			if mode == "unused" {
 				requested = nil
 			}
-			app, err := assemble(ctx, cfg, requested, nil)
+			app, err := assemble(ctx, cfg, requested)
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, app.CloseResources(context.Background())) })
 			require.Nil(t, app.GRPCServer)
@@ -177,7 +177,7 @@ func TestMigrationAndConsumerAssembly(t *testing.T) {
 				host, port, err := net.SplitHostPort(probe.Addr().String())
 				require.NoError(t, err)
 				cfg := loadAssemblyConfig(t, consumer+fmt.Sprintf("database: {driver: postgres, host: %q, port: %s, migration: {enabled: false}}\n", host, port))
-				app, err := assemble(t.Context(), cfg, nil, nil)
+				app, err := assemble(t.Context(), cfg, nil)
 				require.NoError(t, err)
 				defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
 				require.Nil(t, app.TxManager)
@@ -191,7 +191,7 @@ func TestMigrationAndConsumerAssembly(t *testing.T) {
 				on := true
 				cfg.Database.Enabled = &on
 			}
-			app, err := assemble(t.Context(), cfg, nil, nil)
+			app, err := assemble(t.Context(), cfg, nil)
 			if kind == "broken-migration" {
 				require.ErrorContains(t, err, migrationSetting)
 				require.Nil(t, app)
@@ -240,7 +240,7 @@ storage: {enabled: true, driver: local, local: {root_path: uploads, multipart_st
 message_queue: {enabled: false}
 redis: {enabled: false}
 `)
-	app, err := assemble(t.Context(), cfg, nil, nil)
+	app, err := assemble(t.Context(), cfg, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
 	require.Nil(t, app.HTTPServer)

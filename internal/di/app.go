@@ -50,7 +50,7 @@ type App struct {
 // lifetime owns resources from the first acquisition, including during a failed Wire build.
 type lifetime struct {
 	monitor      *telemetry.Monitor // Flush after business resources and the logger have closed.
-	configResult *config.LoadResult
+	configResult *config.LoadResult // 持有配置源，启动回滚或应用关闭时释放。
 	closers      []func(context.Context) error
 	closeOnce    sync.Once
 	closeErr     error
@@ -58,16 +58,15 @@ type lifetime struct {
 
 // InitApp 加载启动配置，由 Wire 装配业务模块并创建已启用的服务。
 func InitApp(ctx context.Context) (*App, error) {
-	loaded, err := provider.ProvideConfig()
-	if err != nil {
-		return nil, err
-	}
-	return assemble(ctx, loaded.Config, nil, loaded)
-}
-
-func assemble(ctx context.Context, cfg *config.Config, targets []string, loaded *config.LoadResult) (*App, error) {
-	owner := &lifetime{configResult: loaded}
-	return owner.build(ctx, func() (*App, error) { return initApp(ctx, cfg, targets, owner) })
+	owner := &lifetime{}
+	return owner.build(ctx, func() (*App, error) {
+		var err error
+		owner.configResult, err = provider.ProvideConfig()
+		if err != nil {
+			return nil, err
+		}
+		return initApp(ctx, owner.configResult.Config, nil, owner)
+	})
 }
 
 // build transfers acquired resources to App on success and unwinds partial startup on error or panic.

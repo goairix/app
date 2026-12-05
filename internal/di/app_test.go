@@ -26,6 +26,12 @@ import (
 	"github.com/goairix/app/internal/interfaces/http/router"
 )
 
+// assemble injects a test configuration directly into the production Wire graph.
+func assemble(ctx context.Context, cfg *config.Config, targets []string) (*App, error) {
+	owner := &lifetime{}
+	return owner.build(ctx, func() (*App, error) { return initApp(ctx, cfg, targets, owner) })
+}
+
 // Both listeners can stay off while the same Wire-built passport use case authenticates against SQL.
 func TestPassportWithoutHTTPOrGRPC(t *testing.T) {
 	cfg := loadAssemblyConfig(t, migrationDatabase(t, false)+`server: {http: {enabled: false}, grpc: {enabled: false}}
@@ -34,14 +40,14 @@ redis: {enabled: false}
 message_queue: {enabled: false}
 security: {jwt: {secret: passport-in-process-test}}
 `)
-	bootstrap, err := assemble(t.Context(), cfg, nil, nil)
+	bootstrap, err := assemble(t.Context(), cfg, nil)
 	require.NoError(t, err)
 	require.NoError(t, bootstrap.CloseResources(t.Context()))
 
 	standalone := *cfg
 	standalone.Database.Enabled = new(true)
 	standalone.Database.Migration.Enabled = false
-	app, err := assemble(t.Context(), &standalone, nil, nil)
+	app, err := assemble(t.Context(), &standalone, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
 	require.Empty(t, app.Servers())
@@ -73,9 +79,14 @@ func (s *startupSource) Watch(ctx context.Context, _ func([]byte)) error {
 }
 func (s *startupSource) Close() error { s.closed++; return nil }
 
-func TestStartupRollbackPreservesCause(t *testing.T) {
-	for _, kind := range []string{"invalid config", "error", "panic", "success"} {
-		t.Run(kind, func(t *testing.T) {
+// TestInitAppConfigLifetime exercises acquisition and release through the real startup entry point.
+func TestInitAppConfigLifetime(t *testing.T) {
+	for _, tc := range []struct{ name, settings string }{
+		{"watch", ""},
+		{"failed provider", "storage: {enabled: true, driver: invalid}"},
+		{"invalid configuration", "server: {event: {enabled: true}}"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Chdir(t.TempDir())
 			remote := &startupSource{}
 			name := "startup-" + uuid.NewString()
@@ -83,19 +94,39 @@ func TestStartupRollbackPreservesCause(t *testing.T) {
 			t.Setenv("CONFIG_CENTER_TYPE", name)
 			prev := config.Current()
 			t.Cleanup(func() { config.Publish(prev) })
-			require.NoError(t, os.WriteFile("app.yaml", []byte("app: {name: rollback}\ndatabase: {enabled: false}\nmonitor: {enabled: false}\n"), 0600))
-			loaded, err := config.Load("app.yaml")
-			require.NoError(t, err)
+			require.NoError(t, os.Mkdir("configs", 0700))
+			settings := "app: {name: rollback}\ndatabase: {enabled: false}\nmonitor: {enabled: false}\nmessage_queue: {enabled: false}\n" + tc.settings
+			require.NoError(t, os.WriteFile("configs/config.yaml", []byte(settings), 0600))
+
+			switch tc.name {
+			case "watch":
+				app, err := InitApp(t.Context())
+				require.NoError(t, err)
+				require.Zero(t, remote.closed)
+				require.NoError(t, app.StartConfigWatcher(t.Context()))
+				require.NoError(t, app.CloseResources(t.Context()))
+				require.NoError(t, app.CloseResources(t.Context()))
+			case "failed provider":
+				app, err := InitApp(t.Context())
+				require.Nil(t, app)
+				require.ErrorContains(t, err, "unknown storage driver")
+			case "invalid configuration":
+				require.PanicsWithError(t, "event.file_uploaded requires message_queue.enabled", func() { _, _ = InitApp(t.Context()) })
+			}
+			require.Equal(t, 1, remote.closed)
+		})
+	}
+}
+
+func TestStartupRollbackPreservesCause(t *testing.T) {
+	for _, kind := range []string{"error", "panic", "success"} {
+		t.Run(kind, func(t *testing.T) {
 			cause := errors.New("provider failure")
 			closeErr := errors.New("close failure")
 			var closed []int
-			owner := &lifetime{configResult: loaded}
+			owner := &lifetime{}
 			create := func() (*App, error) {
 				return owner.build(t.Context(), func() (*App, error) {
-					app, err := initApp(t.Context(), loaded.Config, nil, owner)
-					if err != nil {
-						return nil, err
-					}
 					owner.own(func() error { closed = append(closed, 1); return nil })
 					owner.own(func() error { closed = append(closed, 2); return closeErr })
 					switch kind {
@@ -104,35 +135,24 @@ func TestStartupRollbackPreservesCause(t *testing.T) {
 					case "error":
 						return nil, cause
 					}
-					return app, nil
+					return &App{lifetime: owner}, nil
 				})
 			}
 			switch kind {
-			case "invalid config":
-				bad := *loaded.Config
-				bad.Database.Migration.Enabled = true
-				require.Panics(t, func() {
-					_, _ = assemble(t.Context(), &bad, nil, loaded)
-				})
-				require.Empty(t, closed)
 			case "panic":
 				require.PanicsWithValue(t, cause, func() { _, _ = create() })
 			case "error":
-				_, err = create()
+				_, err := create()
 				require.ErrorIs(t, err, cause)
 				require.ErrorIs(t, err, closeErr)
 			case "success":
 				app, err := create()
 				require.NoError(t, err)
-				require.Zero(t, remote.closed)
+				require.Empty(t, closed)
 				require.ErrorIs(t, app.CloseResources(t.Context()), closeErr)
 				require.ErrorIs(t, app.CloseResources(t.Context()), closeErr)
-				require.NoError(t, app.ShutdownMonitor(t.Context()))
 			}
-			if kind != "invalid config" {
-				require.Equal(t, []int{2, 1}, closed)
-			}
-			require.Equal(t, 1, remote.closed)
+			require.Equal(t, []int{2, 1}, closed)
 		})
 	}
 }
@@ -140,7 +160,7 @@ func TestStartupRollbackPreservesCause(t *testing.T) {
 // A WebSocket-only service still checks the SQL account when Redis, speech, file storage and MQ are off.
 func TestWebSocketHandshakeWithoutSpeech(t *testing.T) {
 	cfg := loadAssemblyConfig(t, migrationDatabase(t, false)+"server: {websocket: {enabled: true, host: 127.0.0.1}}\nredis: {enabled: false}\ncache: {driver: redis}\nsecurity: {jwt: {secret: handshake-test-secret}}\n")
-	app, err := assemble(t.Context(), cfg, nil, nil)
+	app, err := assemble(t.Context(), cfg, nil)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
 	require.Nil(t, app.RedisCache)

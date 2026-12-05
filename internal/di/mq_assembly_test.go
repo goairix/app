@@ -51,11 +51,11 @@ message_queue:
 				require.Equal(t, tc.wantMQ, cfg.MessageQueue.Enabled)
 				if consumer && !tc.wantMQ {
 					require.PanicsWithError(t, "event.file_uploaded requires message_queue.enabled", func() {
-						_, _ = assemble(t.Context(), cfg, nil, nil)
+						_, _ = assemble(t.Context(), cfg, nil)
 					})
 					return
 				}
-				app, err := assemble(t.Context(), cfg, nil, nil)
+				app, err := assemble(t.Context(), cfg, nil)
 				require.NoError(t, err)
 				defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
 				if !consumer {
@@ -103,7 +103,7 @@ database: {enabled: false, migration: {enabled: false}}
 redis: {enabled: %t, main: {mode: unused}, cache: {mode: unused}, mq: {host: %q, port: %q}}
 message_queue: {enabled: true, driver: %q, amqp: {host: %q, port: %q, username: guest, password: guest}}
 `, tc.driver == "redis", host, port, tc.driver, host, port))
-			a, err := assemble(t.Context(), cfg, nil, nil)
+			a, err := assemble(t.Context(), cfg, nil)
 			require.NoError(t, err)
 			defer func() { require.NoError(t, a.CloseResources(t.Context())) }()
 			require.NotNil(t, a.MessageQueue)
