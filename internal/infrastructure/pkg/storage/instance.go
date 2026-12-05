@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/goairix/fs/driver/local"
+	multipartredis "github.com/goairix/fs/driver/local/redis"
 
 	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/pkg/redis"
@@ -21,7 +22,7 @@ func Open(c *config.Config, main redis.Client) (*Storage, error) {
 			if main == nil {
 				return nil, errors.New("storage.local.multipart_storage requires Redis")
 			}
-			localMultipartStorage = NewRedisMultipartStorage(main, "")
+			localMultipartStorage = multipartredis.New(main, "")
 		default:
 			// 默认为文件
 			localMultipartStorage = nil

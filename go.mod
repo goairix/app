@@ -16,6 +16,7 @@ require (
 	github.com/goairix/config v0.1.0
 	github.com/goairix/config/source/etcd v0.1.0
 	github.com/goairix/fs v0.3.12
+	github.com/goairix/fs/driver/local/redis v0.1.0
 	github.com/goairix/gateway/sdk v0.3.0
 	github.com/goairix/mq/adapters/memory/v2 v2.0.0
 	github.com/goairix/mq/adapters/rabbitmq/v2 v2.0.0
