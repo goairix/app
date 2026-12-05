@@ -1,31 +1,14 @@
 package db
 
 import (
-	"log"
+	"context"
 
 	"gorm.io/gorm"
 
 	"github.com/goairix/app/internal/infrastructure/config"
 )
 
-func Initialize(cfg *config.Config) (*gorm.DB, error) {
-	return initMainDB(cfg)
-}
-
-func DB() *gorm.DB {
-	return db
-}
-
-func Driver() string {
-	return dbDriver
-}
-
-func Close() error {
-	sqlDB, _ := db.DB()
-	if err := sqlDB.Close(); err != nil {
-		log.Printf("failed to close database connection: %+v", err)
-		return err
-	}
-	log.Println("database connection closed")
-	return nil
+// Initialize opens and checks the startup pool. The caller closes it after successful initialization.
+func Initialize(ctx context.Context, cfg *config.Config) (*gorm.DB, error) {
+	return initMainDB(ctx, cfg)
 }

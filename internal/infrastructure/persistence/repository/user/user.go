@@ -21,17 +21,27 @@ import (
 	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
 
+// AccountStatusReader queries account status for token verification with the startup transaction manager.
+type AccountStatusReader struct {
+	txManager transactions.TransactionManager
+}
+
+// NewAccountStatusReader only needs SQL to check the current persisted status.
+func NewAccountStatusReader(txManager transactions.TransactionManager) *AccountStatusReader {
+	return &AccountStatusReader{txManager: txManager}
+}
+
 type userRepository struct {
+	*AccountStatusReader
 	baseTraceSpanName string
-	txManager         transactions.TransactionManager
 	avatarPaths       *userAdapter.AvatarPaths
 }
 
 func NewUserRepository(txManager transactions.TransactionManager, avatarPaths *userAdapter.AvatarPaths) repository.UserRepository {
 	return &userRepository{
-		baseTraceSpanName: "infrastructure.persistence.repository.user.UserRepository",
-		txManager:         txManager,
-		avatarPaths:       avatarPaths,
+		baseTraceSpanName:   "infrastructure.persistence.repository.user.UserRepository",
+		AccountStatusReader: NewAccountStatusReader(txManager),
+		avatarPaths:         avatarPaths,
 	}
 }
 
@@ -175,8 +185,8 @@ func (repo *userRepository) ChangeStatus(ctx context.Context, id uuid.UUID, stat
 }
 
 // IsEnabled 只读账号状态，并兼容历史记录中用于表示启用的非零值。
-func (repo *userRepository) IsEnabled(ctx context.Context, id uuid.UUID) (bool, error) {
-	spanCtx, span := trace.Tracer().Start(ctx, repo.baseTraceSpanName+".IsEnabled")
+func (repo *AccountStatusReader) IsEnabled(ctx context.Context, id uuid.UUID) (bool, error) {
+	spanCtx, span := trace.Tracer().Start(ctx, "infrastructure.persistence.repository.user.UserRepository.IsEnabled")
 	defer span.End()
 
 	var row user.User

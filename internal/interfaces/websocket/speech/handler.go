@@ -7,139 +7,129 @@ import (
 	"time"
 
 	"github.com/bytedance/sonic"
-
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
-	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
-	"github.com/goairix/app/internal/infrastructure/pkg/websocket"
+	"github.com/goairix/app/internal/infrastructure/pkg/third_party/tts/driver"
 	"github.com/goairix/app/internal/infrastructure/pkg/websocket/message"
 )
 
-// SessionManager 全局会话管理器
-var SessionManager *Manager
-
-// 初始化会话管理器
-func init() {
-	SessionManager = NewManager()
-}
-
-// SpeechMessage WebSocket语音消息
+// SpeechMessage carries a streaming recognition command.
 type SpeechMessage struct {
-	Action string `json:"action"` // 动作：start, data, stop
-	Data   string `json:"data"`   // Base64编码的音频数据
+	Action string `json:"action"`
+	Data   string `json:"data"`
 }
 
-// SpeechResult 语音识别结果
+// SpeechResult is the protocol payload for partial and final transcripts.
 type SpeechResult struct {
-	Content string `json:"content"` // 识别文本
-	IsEnd   bool   `json:"is_end"`  // 是否是最终结果
+	Content string `json:"content"`
+	IsEnd   bool   `json:"is_end"`
 }
 
-// HandleSpeechMessage 处理语音消息
-func HandleSpeechMessage(ctx context.Context, clientID, userID string, body json.RawMessage) error {
-	spanCtx, span := trace.Tracer().Start(ctx, "websocket.speech.HandleSpeechMessage")
-	defer span.End()
-
-	// 直接反序列化为SpeechMessage，避免中间的序列化步骤
-	var speechMessage SpeechMessage
-	if err := sonic.Unmarshal(body, &speechMessage); err != nil {
-		logger.Error(spanCtx, "语音消息解析失败", logger.ErrorField(err))
+// HandleSpeechMessage starts or stops the stream associated with this connection.
+func (m *Manager) HandleSpeechMessage(ctx context.Context, id string, body json.RawMessage) error {
+	var msg SpeechMessage
+	if err := sonic.Unmarshal(body, &msg); err != nil {
 		return err
 	}
-
-	switch speechMessage.Action {
+	switch msg.Action {
 	case "start":
-		// 开始语音识别
-		return handleStartAction(spanCtx, clientID, userID)
+		if err := m.start(ctx, id); err != nil {
+			return err
+		}
+		return m.sendResult(id, SpeechResult{})
 	case "stop":
-		// 停止语音识别
-		return handleStopAction(spanCtx, clientID)
+		if s := m.lookup(id); s != nil {
+			s.cancel()
+			<-s.done
+			return m.sendResult(id, SpeechResult{IsEnd: true})
+		}
+		return nil
 	default:
-		logger.Error(spanCtx, "未知的语音消息动作", logger.AddField("action", speechMessage.Action))
-		return fmt.Errorf("未知的语音消息动作: %s", speechMessage.Action)
+		return fmt.Errorf("未知的语音消息动作: %s", msg.Action)
 	}
 }
 
-// handleStartAction 处理开始语音识别动作
-func handleStartAction(ctx context.Context, clientID, userID string) error {
-	// 创建语音识别会话
-	session, err := SessionManager.CreateSession(ctx, clientID, userID)
-	if err != nil {
-		logger.Error(ctx, "创建语音识别会话失败", logger.ErrorField(err))
+func (m *Manager) start(ctx context.Context, id string) error {
+	if err := ctx.Err(); err != nil {
 		return err
 	}
+	if m.lookup(id) != nil {
+		return nil
+	}
+	streamCtx, cancel := context.WithCancel(ctx)
+	converter, err := m.create(streamCtx)
+	if err != nil {
+		cancel()
+		return err
+	}
+	results, failures, err := converter.StartStreamRecognition(streamCtx, driver.SpeechRecognitionConfig{
+		Format:                      m.format,
+		SampleRate:                  16000,
+		EnableIntermediateResult:    true,
+		EnablePunctuationPrediction: true,
+		EnableITN:                   true,
+	})
+	if err != nil {
+		cancel()
+		return err
+	}
+	s := &session{converter: converter, cancel: cancel, done: make(chan struct{})}
+	m.mu.Lock()
+	m.sessions[id] = s
+	m.mu.Unlock()
+	go func() {
+		m.listen(streamCtx, id, results, failures)
+		cancel()
+		if err := converter.StopStreamRecognition(context.WithoutCancel(ctx)); err != nil {
+			logger.Error(ctx, "停止语音识别失败", logger.ErrorField(err))
+		}
+		m.mu.Lock()
+		delete(m.sessions, id)
+		close(s.done)
+		m.mu.Unlock()
+	}()
 
-	// 启动goroutine监听识别结果
-	go listenRecognitionResults(ctx, session)
-
-	// 等待初始化完成或超时
 	select {
-	case <-session.InitCompleteChan:
-		// 初始化完成
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-converter.GetInitCompleteChan():
+	case <-s.done:
+		return fmt.Errorf("语音识别已结束")
 	case <-time.After(5 * time.Second):
-		// 超时处理
 		logger.Warn(ctx, "等待语音识别初始化完成超时")
 	}
-
-	// 发送开始识别成功消息
-	result := SpeechResult{
-		Content: "",
-		IsEnd:   false,
-	}
-	resultBytes, _ := sonic.Marshal(result)
-	return websocket.SendMessage(clientID, message.TypeMessage, string(resultBytes))
-}
-
-// handleStopAction 处理停止语音识别动作
-func handleStopAction(ctx context.Context, clientID string) error {
-	// 关闭会话
-	if err := SessionManager.CloseSession(ctx, clientID); err != nil {
-		logger.Error(ctx, "关闭语音识别会话失败", logger.ErrorField(err))
-		return err
-	}
-
 	return nil
 }
 
-// listenRecognitionResults 监听识别结果
-func listenRecognitionResults(ctx context.Context, session *Session) {
+func (m *Manager) sendResult(id string, result SpeechResult) error {
+	payload, err := sonic.Marshal(result)
+	if err != nil {
+		return err
+	}
+	return m.send(id, message.TypeMessage, string(payload))
+}
+
+func (m *Manager) listen(ctx context.Context, id string, results <-chan *driver.Text, failures <-chan error) {
 	for {
 		select {
-		case result, ok := <-session.ResultChannel:
+		case <-ctx.Done():
+			return
+		case text, ok := <-results:
 			if !ok {
-				// 通道已关闭
 				return
 			}
-
-			// 发送识别结果给客户端
-			speechResult := SpeechResult{
-				Content: result.Content,
-				IsEnd:   result.IsEnd,
-			}
-			resultBytes, _ := sonic.Marshal(speechResult)
-			if err := websocket.SendMessage(session.ClientID, message.TypeMessage, string(resultBytes)); err != nil {
+			if err := m.sendResult(id, SpeechResult{Content: text.Content, IsEnd: text.IsEnd}); err != nil {
 				logger.Error(ctx, "发送识别结果失败", logger.ErrorField(err))
-			}
-
-			// 如果是最终结果，关闭会话
-			if result.IsEnd {
-				_ = SessionManager.CloseSession(ctx, session.ClientID)
 				return
 			}
-
-		case err, ok := <-session.ErrorChannel:
-			if !ok {
-				// 通道已关闭
+			if text.IsEnd {
 				return
 			}
-
-			// 发送错误消息给客户端
-			errMsg := fmt.Sprintf("语音识别错误: %s", err.Error())
-			if err := websocket.SendMessage(session.ClientID, message.TypeError, errMsg); err != nil {
-				logger.Error(ctx, "发送错误消息失败", logger.ErrorField(err))
+		case err, ok := <-failures:
+			if ok {
+				if sendErr := m.send(id, message.TypeError, fmt.Sprintf("语音识别错误: %s", err)); sendErr != nil {
+					logger.Error(ctx, "发送错误消息失败", logger.ErrorField(sendErr))
+				}
 			}
-
-			// 关闭会话
-			_ = SessionManager.CloseSession(ctx, session.ClientID)
 			return
 		}
 	}

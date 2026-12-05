@@ -11,7 +11,6 @@ import (
 	nls "github.com/aliyun/alibabacloud-nls-go-sdk"
 	"github.com/pkg/errors"
 
-	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/pkg/storage"
 	"github.com/goairix/app/internal/infrastructure/pkg/third_party/tts/driver"
 	"github.com/goairix/app/internal/infrastructure/pkg/third_party/tts/driver/helper"
@@ -22,6 +21,7 @@ type TTS struct {
 	speechSynthesis *nls.SpeechSynthesis
 	Reader          io.Reader
 	config          driver.TTSConfig
+	storage         *storage.Storage
 }
 
 type userParam struct {
@@ -30,17 +30,17 @@ type userParam struct {
 	TaskID string
 }
 
-func NewTTS(cfg driver.TTSConfig) (*TTS, error) {
+func (service *Service) NewTTS(ctx context.Context, cfg driver.TTSConfig, fs *storage.Storage) (*TTS, error) {
 	if cfg.TaskID == "" {
 		return nil, errors.New("缺少TaskID")
 	}
 
-	token, err := GetToken()
+	token, err := service.GetToken(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	current := config.Current()
+	current := service.Config
 	ttsConfig := nls.NewConnectionConfigWithToken(
 		nls.DEFAULT_URL,
 		current.ThirdParty.TTS.Provider.Aliyun.AppKey,
@@ -61,7 +61,7 @@ func NewTTS(cfg driver.TTSConfig) (*TTS, error) {
 	ttsUserParam.Writer = fileBytes
 
 	tts := &TTS{
-		config: cfg,
+		config: cfg, storage: fs,
 		Reader: fileBytes,
 	}
 
@@ -179,7 +179,7 @@ func (tts *TTS) ConvertTextToSpeech(ctx context.Context, text string) (*driver.S
 	speech := &driver.Speech{}
 	var convertErr error
 
-	uploader := storage.Instance().FileSystem().Uploader()
+	uploader := tts.storage.FileSystem().Uploader()
 
 	tts.Wait(ch, func(reader io.Reader) {
 		// 上传文件
@@ -187,7 +187,7 @@ func (tts *TTS) ConvertTextToSpeech(ctx context.Context, text string) (*driver.S
 		_ = uploader.Upload(ctx, path, reader)
 
 		speech.Format = tts.config.Format
-		speech.AudioURL = storage.Instance().FullUrl(ctx, path)
+		speech.AudioURL = tts.storage.FullUrl(ctx, path)
 		speech.Duration = 0
 	}, func(err error) {
 		convertErr = err

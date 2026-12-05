@@ -12,8 +12,8 @@ import (
 	userDomainRepo "github.com/goairix/app/internal/domain/user/repository"
 	"github.com/goairix/app/internal/domain/user/valueobject"
 	userAdapter "github.com/goairix/app/internal/infrastructure/adapter/user"
-	"github.com/goairix/app/internal/infrastructure/config"
 	persistCache "github.com/goairix/app/internal/infrastructure/persistence/cache"
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/contracts"
 	userRepository "github.com/goairix/app/internal/infrastructure/persistence/repository/user"
 	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
@@ -40,10 +40,9 @@ type cachedUserRepository struct {
 	avatarPaths *userAdapter.AvatarPaths
 }
 
-func NewCachedUserRepository(txManager transactions.TransactionManager, avatarPaths *userAdapter.AvatarPaths) userDomainRepo.UserRepository {
-	driver := config.Current().Cache.Driver
+func NewCachedUserRepository(txManager transactions.TransactionManager, avatarPaths *userAdapter.AvatarPaths, backend contracts.Cache) userDomainRepo.UserRepository {
 	cacheTTL := 10 * time.Minute
-	tc := persistCache.NewTypedCacheWith[userCacheDTO](driver, "user", cacheTTL)
+	tc := persistCache.NewTypedCache[userCacheDTO]("user", backend).WithDefaultTTL(cacheTTL)
 	return &cachedUserRepository{
 		UserRepository: userRepository.NewUserRepository(txManager, avatarPaths),
 		avatarPaths:    avatarPaths,

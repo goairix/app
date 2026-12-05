@@ -1,13 +1,9 @@
 package cache
 
 import (
-	"sync"
+	"context"
+	"errors"
 	"time"
-
-	"github.com/pkg/errors"
-
-	"github.com/goairix/app/internal/infrastructure/config"
-	"github.com/goairix/app/internal/infrastructure/pkg/redis"
 )
 
 var (
@@ -15,29 +11,8 @@ var (
 	ErrKeyNotExist = errors.New("key not exist")
 )
 
-// Cache 缓存接口
+// Cache stores expiring tokens in the backend selected for this service.
 type Cache interface {
-	IsExist(key string) bool
-	Get(key string) (string, error)
-	Put(key string, value string, expiration time.Duration) error
-	Delete(key string) error
-	BatchDelete(prefix string) error
-}
-
-var cache Cache
-var cacheInstanceOnce sync.Once
-
-// NewCache 创建缓存实例
-func NewCache() (Cache, error) {
-	cacheInstanceOnce.Do(func() {
-		switch config.Current().Cache.Driver {
-		case "memory": // 内存
-			cache = NewMemoryCache()
-		case "redis": // redis
-			cache = NewRedisWithClient(redis.CacheClient(), "")
-		default:
-			panic("缓存驱动错误")
-		}
-	})
-	return cache, nil
+	Get(context.Context, string) (string, error)
+	Put(context.Context, string, string, time.Duration) error
 }

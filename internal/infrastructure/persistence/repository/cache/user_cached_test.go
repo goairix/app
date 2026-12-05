@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/driver"
+
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -38,7 +40,9 @@ func TestProfileLoadCannotRestoreInvalidatedStatus(t *testing.T) {
 	previous := config.Current()
 	config.Publish(&config.Config{})
 	t.Cleanup(func() { config.Publish(previous) })
-	repo := NewCachedUserRepository(nil, nil).(*cachedUserRepository)
+	profiles := driver.NewMemoryCache()
+	t.Cleanup(func() { require.NoError(t, profiles.Close()) })
+	repo := NewCachedUserRepository(nil, nil, profiles).(*cachedUserRepository)
 	store := &profileStore{user: model.User{ID: uuid.New(), Status: sharedVO.BinaryStatusTrue}}
 	repo.UserRepository = store
 	ctx := t.Context()

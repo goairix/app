@@ -3,32 +3,21 @@ package websocket
 import (
 	"fmt"
 
-	"github.com/pkg/errors"
-
 	"github.com/goairix/app/internal/infrastructure/pkg/websocket/message"
 )
 
-// SendMessage 服务端向客户端发送消息
-func SendMessage(clientId string, msgType message.Type, msg string) error {
-	// 从 hub 中获取 clientId 关联的 client
-	HubBus.RLock()
-	client, ok := HubBus.userClients[clientId]
-	HubBus.RUnlock()
-	if !ok {
-		return errors.New(fmt.Sprintf("client not found: %s", clientId))
+// SendMessage queues a response until the client disconnects or its writer accepts it.
+func (h *Hub) SendMessage(clientID string, typ message.Type, data string) error {
+	h.mu.Lock()
+	c := h.clients[clientID]
+	h.mu.Unlock()
+	if c == nil {
+		return fmt.Errorf("client not found: %s", clientID)
 	}
-
-	// 消息装箱
-	messageItem := message.WsMessage{
-		ClientID: clientId,
-		Message:  message.Message{Type: msgType, Data: msg},
+	select {
+	case <-c.ctx.Done():
+		return c.ctx.Err()
+	case c.send <- message.Message{Type: typ, Data: data}:
+		return nil
 	}
-
-	// 发送消息
-	client.send <- messageItem
-
-	// 增加等待发送的消息数量
-	HubBus.pending.Add(int64(1))
-
-	return nil
 }

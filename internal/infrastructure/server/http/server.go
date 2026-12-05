@@ -69,12 +69,10 @@ func (s *Server) Start() error {
 	engine.Use(middleware.Recovery())
 	engine.Use(middleware.Logger())
 	engine.Use(middleware.CORS())
-	handler := middleware.TraceHandler(engine, otel.GetTracerProvider(), s.config.App.Name)
-	engine.Use(middleware.Metrics())
-
-	// 静态资源管理
-	if s.config.Storage.Driver == "local" && s.config.Storage.Local.StaticEnabled {
-		engine.Static("/uploads", "./uploads")
+	var handler http.Handler = engine
+	if s.config.Monitor.IsEnabled() {
+		handler = middleware.TraceHandler(engine, otel.GetTracerProvider(), s.config.App.Name)
+		engine.Use(middleware.Metrics())
 	}
 
 	// 注册路由

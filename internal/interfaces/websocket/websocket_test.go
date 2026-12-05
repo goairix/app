@@ -40,7 +40,7 @@ func TestAuthenticateUsesUserPassport(t *testing.T) {
 					t.Fatalf("unexpected verification command or context")
 				}
 				return map[string]any{"user_id": userID}, nil
-			}}, nil, nil)
+			}})
 			if id, err := socket.Authenticate(r); id != userID || err != nil {
 				t.Fatalf("Authenticate returned %q, %v", id, err)
 			}
@@ -67,7 +67,7 @@ func TestHandshakeRejectsUnauthorizedBeforeUpgrade(t *testing.T) {
 			socket := NewWebSocket(passportStub{verify: func(context.Context, *command.VerifyTokenCommand) (map[string]any, error) {
 				verified = true
 				return tc.user, tc.err
-			}}, nil, nil)
+			}})
 			r := httptest.NewRequest(http.MethodGet, "/ws/v1/message"+tc.query, nil)
 			if tc.header != "" {
 				r.Header.Set("Authorization", tc.header)
@@ -75,7 +75,7 @@ func TestHandshakeRejectsUnauthorizedBeforeUpgrade(t *testing.T) {
 			r.Header.Set("Connection", "Upgrade")
 			r.Header.Set("Upgrade", "websocket")
 			res := httptest.NewRecorder()
-			ws.Serve(res, r, nil, socket.Authenticate)
+			ws.NewHub(nil).Serve(res, r, socket.Authenticate, nil)
 			if verified != tc.wantVerification || res.Code != http.StatusUnauthorized || res.Body.String() != "Unauthorized\n" {
 				t.Fatalf("verified=%v status=%d body=%q", verified, res.Code, res.Body.String())
 			}

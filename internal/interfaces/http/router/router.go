@@ -2,34 +2,36 @@ package router
 
 import (
 	"github.com/gin-gonic/gin"
-
 	"github.com/goairix/app/internal/interfaces/http"
+	"github.com/goairix/app/internal/interfaces/http/handler/file"
+	"github.com/goairix/app/internal/interfaces/http/handler/passport"
 )
 
-// RegisterRouter 注册路由
-func RegisterRouter(router *gin.Engine, registry *http.HandlerRegistry) {
-	api := router.Group("v1")
-	{
-		passport := api.Group("passport")
-		{
-			passport.POST("login", registry.PassportHandler.Login)
-			passport.POST("refresh_token", registry.PassportHandler.RefreshToken)
-		}
-
-		file := api.Group("file")
-		{
-			file.POST("upload", registry.UploaderHandler.UploadFile)
-			file.POST("upload/multipart/init", registry.UploaderHandler.InitMultipartUpload)
-			file.POST("upload/multipart/part", registry.UploaderHandler.UploadPart)
-			file.POST("upload/multipart/complete", registry.UploaderHandler.CompleteMultipartUpload)
-			file.POST("upload/multipart/status", registry.UploaderHandler.MultipartUploadStatus)
-		}
+// RegisterRouter mounts the selected business routes alongside the HTTP health endpoint.
+func RegisterRouter(engine *gin.Engine, registry *http.HandlerRegistry) {
+	for _, mount := range registry.Routes {
+		mount(engine)
 	}
+	engine.GET("health", func(c *gin.Context) { c.JSON(200, gin.H{"status": "ok"}) })
+}
 
-	// 健康检查
-	router.GET("health", func(c *gin.Context) {
-		c.JSON(200, gin.H{
-			"status": "ok",
-		})
-	})
+// Passport registers login and refresh under their existing API paths.
+func Passport(handler *passport.Handler) func(*gin.Engine) {
+	return func(engine *gin.Engine) {
+		group := engine.Group("/v1/passport")
+		group.POST("login", handler.Login)
+		group.POST("refresh_token", handler.RefreshToken)
+	}
+}
+
+// Upload registers the file upload API.
+func Upload(handler *file.UploaderHandler) func(*gin.Engine) {
+	return func(engine *gin.Engine) {
+		group := engine.Group("/v1/file")
+		group.POST("upload", handler.UploadFile)
+		group.POST("upload/multipart/init", handler.InitMultipartUpload)
+		group.POST("upload/multipart/part", handler.UploadPart)
+		group.POST("upload/multipart/complete", handler.CompleteMultipartUpload)
+		group.POST("upload/multipart/status", handler.MultipartUploadStatus)
+	}
 }

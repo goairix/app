@@ -31,7 +31,7 @@ func TestDisabledMonitorServesGRPCWithoutMeter(t *testing.T) {
 
 	conn, err := grpc.NewClient(s.Addr(), grpc.WithTransportCredentials(insecure.NewCredentials()))
 	require.NoError(t, err)
-	defer conn.Close()
+	defer func() { require.NoError(t, conn.Close()) }()
 	response, err := grpcHealth.NewHealthClient(conn).Check(t.Context(), &grpcHealth.HealthCheckRequest{})
 	require.NoError(t, err)
 	require.Equal(t, grpcHealth.HealthCheckResponse_SERVING, response.Status)

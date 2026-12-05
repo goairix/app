@@ -2,189 +2,91 @@ package websocket
 
 import (
 	"context"
-	"fmt"
 	"sync"
-	"sync/atomic"
 
-	"github.com/bytedance/sonic"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/metrics"
-	"github.com/goairix/app/internal/infrastructure/pkg/websocket/message"
 )
 
-var (
-	// connectionsTotal WebSocket连接总数
-	connectionsTotal metric.Int64Counter
-	// messagesReceivedTotal 接收消息总数
-	messagesReceivedTotal metric.Int64Counter
-	// messagesSentTotal 发送消息总数
-	messagesSentTotal metric.Int64Counter
-	// errorsTotal 错误总数
-	errorsTotal metric.Int64Counter
-)
-
-// bufferSize 通道缓冲区、map 初始化大小
-const bufferSize = 128
-
-// Handler 错误处理函数
-type Handler func(msg message.WsMessage, err error)
-
-// TextMessageHandler 文本消息处理器
-type TextMessageHandler interface {
-	Handler(ctx context.Context, clientId, userId string, data []byte) error
-	mustTextMessageHandler()
+// MessageHandler handles frames serially on each connection and releases its sessions.
+type MessageHandler interface {
+	Text(ctx context.Context, clientID, userID string, data []byte) error
+	Binary(ctx context.Context, clientID, userID string, data []byte) error
+	Disconnect(clientID string)
 }
 
-// BinaryMessageHandler 二进制消息处理器
-type BinaryMessageHandler interface {
-	Handler(ctx context.Context, clientId, userId string, data []byte) error
-	mustBinaryMessageHandler()
-}
-
-type UnimplementedTextMessageHandler struct{}
-
-func (h *UnimplementedTextMessageHandler) Handler(ctx context.Context, clientId, userId string, data []byte) error {
-	panic("method Handler not implemented")
-}
-
-func (h *UnimplementedTextMessageHandler) mustTextMessageHandler() {}
-
-type UnimplementedBinaryMessageHandler struct{}
-
-func (h *UnimplementedBinaryMessageHandler) Handler(ctx context.Context, clientId, userId string, data []byte) error {
-	panic("method Handler not implemented")
-}
-
-func (h *UnimplementedBinaryMessageHandler) mustBinaryMessageHandler() {}
-
-var HubBus *Hub
-
-// Hub 维护了所有的客户端连接
+// Hub owns the connections of one listener. The wait group includes handshakes,
+// client readers, and their child writers and session cleanup.
 type Hub struct {
-	// 注册请求
-	register chan *Client
-	// 取消注册请求
-	unregister chan *Client
-	// 记录 uid 跟 client 的对应关系
-	userClients map[string]*Client
-	// 互斥锁，保护 userClients 以及 clients 的读写
-	sync.RWMutex
-	// 错误处理器
-	errorHandler Handler
-	// 等待发送的消息数量
-	pending atomic.Int64
-	// 消息处理器
-	textMessageHandler   TextMessageHandler
-	binaryMessageHandler BinaryMessageHandler
+	mu                    sync.Mutex
+	clients               map[string]*Client
+	stopped               bool
+	handlers              sync.WaitGroup
+	done                  chan struct{}
+	tracer                trace.Tracer
+	connectionsTotal      metric.Int64Counter
+	messagesReceivedTotal metric.Int64Counter
+	messagesSentTotal     metric.Int64Counter
+	errorsTotal           metric.Int64Counter
+	registration          metric.Registration
 }
 
-func (h *Hub) SetTextMessageHandler(handler TextMessageHandler) {
-	h.textMessageHandler = handler
-}
-
-func (h *Hub) SetBinaryMessageHandler(handler BinaryMessageHandler) {
-	h.binaryMessageHandler = handler
-}
-
-// 默认的错误处理器
-func defaultErrorHandler(msg message.WsMessage, err error) {
-	res, _ := sonic.Marshal(msg)
-	fmt.Printf("send message: %s, error: %s\n", string(res), err.Error())
-}
-
-func NewHub() *Hub {
+// NewHub constructs a hub with no background tasks. Each HTTP handler owns a client.
+func NewHub(tracer trace.Tracer) *Hub {
 	return &Hub{
-		register:     make(chan *Client),
-		unregister:   make(chan *Client),
-		userClients:  make(map[string]*Client, bufferSize),
-		RWMutex:      sync.RWMutex{},
-		errorHandler: defaultErrorHandler,
+		clients: make(map[string]*Client),
+		done:    make(chan struct{}),
+		tracer:  tracer,
 	}
 }
 
-// Run 注册、取消注册请求处理
-func (h *Hub) Run() {
-	for {
-		select {
-		case client := <-h.register:
-			h.Lock()
-			h.userClients[client.clientId] = client
-			h.Unlock()
-		case client := <-h.unregister:
-			h.Lock()
-			client.heartbeatTicker.Stop()
-			close(client.send)
-			delete(h.userClients, client.clientId)
-			h.Unlock()
+// Stop rejects new handshakes and cancels pending I/O. The channel closes after
+// every admitted handshake, connection and its recognition tasks have returned.
+func (h *Hub) Stop() <-chan struct{} {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.stopped {
+		return h.done
+	}
+	h.stopped = true
+	for _, c := range h.clients {
+		c.close()
+	}
+	go func() {
+		h.handlers.Wait()
+		if h.registration != nil {
+			_ = h.registration.Unregister()
 		}
-	}
+		close(h.done)
+	}()
+	return h.done
 }
 
-// InitMetrics 初始化 WebSocket 监控指标
-func InitMetrics() {
+// InitMetrics registers measurements for this hub until Stop completes.
+func (h *Hub) InitMetrics() {
 	meter := metrics.Meter()
 	if meter == nil {
 		return
 	}
-
-	// WebSocket 连接数
-	_, _ = meter.Int64ObservableGauge(
-		"websocket.server.connections",
-		metric.WithDescription("Current number of websocket connections"),
-		metric.WithUnit("{connection}"),
-		metric.WithInt64Callback(func(_ context.Context, o metric.Int64Observer) error {
-			if HubBus != nil {
-				HubBus.RLock()
-				count := len(HubBus.userClients)
-				HubBus.RUnlock()
-				o.Observe(int64(count))
+	conns, _ := meter.Int64ObservableGauge("websocket.server.connections", metric.WithUnit("{connection}"))
+	pending, _ := meter.Int64ObservableGauge("websocket.server.pending_messages", metric.WithUnit("{message}"))
+	if conns != nil && pending != nil {
+		h.registration, _ = meter.RegisterCallback(func(_ context.Context, o metric.Observer) error {
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			var queued int
+			for _, c := range h.clients {
+				queued += len(c.send)
 			}
+			o.ObserveInt64(conns, int64(len(h.clients)))
+			o.ObserveInt64(pending, int64(queued))
 			return nil
-		}),
-	)
-
-	// 等待发送的消息数量
-	_, _ = meter.Int64ObservableGauge(
-		"websocket.server.pending_messages",
-		metric.WithDescription("Number of pending messages in the hub"),
-		metric.WithUnit("{message}"),
-		metric.WithInt64Callback(func(_ context.Context, o metric.Int64Observer) error {
-			if HubBus != nil {
-				val := HubBus.pending.Load()
-				o.Observe(val)
-			}
-			return nil
-		}),
-	)
-
-	// 计数器初始化
-	connectionsTotal, _ = meter.Int64Counter(
-		"websocket.server.connections_total",
-		metric.WithDescription("Total number of websocket connections started"),
-		metric.WithUnit("{connection}"),
-	)
-	messagesReceivedTotal, _ = meter.Int64Counter(
-		"websocket.server.messages.received_total",
-		metric.WithDescription("Total number of messages received"),
-		metric.WithUnit("{message}"),
-	)
-	messagesSentTotal, _ = meter.Int64Counter(
-		"websocket.server.messages.sent_total",
-		metric.WithDescription("Total number of messages sent"),
-		metric.WithUnit("{message}"),
-	)
-	errorsTotal, _ = meter.Int64Counter(
-		"websocket.server.errors_total",
-		metric.WithDescription("Total number of errors"),
-		metric.WithUnit("{error}"),
-	)
-}
-
-// IsClientConnected 添加客户端连接状态检查方法
-func (h *Hub) IsClientConnected(clientId string) bool {
-	h.RLock()
-	defer h.RUnlock()
-	_, exists := h.userClients[clientId]
-	return exists
+		}, conns, pending)
+	}
+	h.connectionsTotal, _ = meter.Int64Counter("websocket.server.connections_total", metric.WithUnit("{connection}"))
+	h.messagesReceivedTotal, _ = meter.Int64Counter("websocket.server.messages.received_total", metric.WithUnit("{message}"))
+	h.messagesSentTotal, _ = meter.Int64Counter("websocket.server.messages.sent_total", metric.WithUnit("{message}"))
+	h.errorsTotal, _ = meter.Int64Counter("websocket.server.errors_total", metric.WithUnit("{error}"))
 }

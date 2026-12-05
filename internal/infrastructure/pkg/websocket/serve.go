@@ -1,12 +1,11 @@
 package websocket
 
 import (
+	"context"
 	"net/http"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
 	"github.com/goairix/app/internal/infrastructure/pkg/websocket/message"
@@ -15,52 +14,74 @@ import (
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
-	CheckOrigin: func(r *http.Request) bool {
-		return true
-	},
+	CheckOrigin:     func(*http.Request) bool { return true },
 }
 
-// Serve 在升级连接前认证用户，认证失败的请求以 HTTP 401 结束。
-func Serve(writer http.ResponseWriter, request *http.Request, tracer trace.Tracer, authenticate func(*http.Request) (string, error)) {
-	userId, err := authenticate(request)
-	if err != nil || userId == "" {
-		http.Error(writer, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+// Serve authenticates before upgrading, and owns the connection until its reader,
+// writer and any active speech stream have stopped.
+func (h *Hub) Serve(w http.ResponseWriter, r *http.Request, authenticate func(*http.Request) (string, error), handler MessageHandler) {
+	h.mu.Lock()
+	if h.stopped {
+		h.mu.Unlock()
+		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
 		return
 	}
-
-	conn, err := upgrader.Upgrade(writer, request, nil)
+	h.handlers.Add(1)
+	h.mu.Unlock()
+	defer h.handlers.Done()
+	userID, err := authenticate(r)
+	if err != nil || userID == "" {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+	if r.Context().Err() != nil {
+		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
 	}
-
-	// 注册 Client
-	clientId, err := uuid.NewV7()
+	id, err := uuid.NewV7()
 	if err != nil {
-		clientId = uuid.New()
+		id = uuid.New()
 	}
-	if connectionsTotal != nil {
-		connectionsTotal.Add(request.Context(), 1)
+	ctx, cancel := context.WithCancel(r.Context())
+	c := &Client{
+		conn:     conn,
+		handler:  handler,
+		send:     make(chan message.Message, 128),
+		hub:      h,
+		userID:   userID,
+		clientID: id.String(),
+		ctx:      ctx,
+		cancel:   cancel,
 	}
-	client := &Client{
-		conn:            conn,
-		send:            make(chan message.WsMessage, bufferSize),
-		userId:          userId,
-		clientId:        clientId.String(),
-		heartbeatTicker: time.NewTicker(time.Second * 5),
-		tracer:          tracer,
+	h.mu.Lock()
+	if h.stopped {
+		h.mu.Unlock()
+		c.close()
+		return
 	}
-	client.conn.SetCloseHandler(closeHandler)
-
-	// register 无缓冲，下面这一行会阻塞，直到 hub.run 中的 <-h.register 语句执行
-	// 这样可以保证 register 成功之后才会启动读写协程
-	HubBus.register <- client
-
-	logger.Debug(request.Context(), "websocket.connection", logger.Field{Key: "client_id", Value: client.clientId}, logger.Field{Key: "user_id", Value: userId})
-
-	// 启动读写协程
-	go client.writeMessage()
-	go client.readMessage()
-
-	// 启动心跳协程
-	go client.heartbeat()
+	h.clients[c.clientID] = c
+	h.mu.Unlock()
+	if h.connectionsTotal != nil {
+		h.connectionsTotal.Add(ctx, 1)
+	}
+	logger.Debug(ctx, "websocket.connection", logger.AddField("client_id", c.clientID), logger.AddField("user_id", userID))
+	written := make(chan struct{})
+	go func() {
+		defer close(written)
+		defer c.close()
+		c.writeMessage()
+	}()
+	defer func() {
+		c.close()
+		<-written
+		handler.Disconnect(c.clientID)
+		h.mu.Lock()
+		delete(h.clients, c.clientID)
+		h.mu.Unlock()
+	}()
+	c.readMessage()
 }

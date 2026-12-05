@@ -7,84 +7,57 @@
 package di
 
 import (
-	"context"
 	"github.com/goairix/app/internal/application/file/decorator"
-	"github.com/goairix/app/internal/application/file/event/handler"
 	service3 "github.com/goairix/app/internal/application/file/service"
-	service2 "github.com/goairix/app/internal/application/passport/service"
-	"github.com/goairix/app/internal/di/event"
+	"github.com/goairix/app/internal/application/passport/service"
 	"github.com/goairix/app/internal/di/provider"
-	"github.com/goairix/app/internal/domain/user/service"
+	service2 "github.com/goairix/app/internal/domain/user/service"
 	"github.com/goairix/app/internal/infrastructure/adapter/user"
 	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/event"
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/contracts"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/cache"
-	"github.com/goairix/app/internal/infrastructure/persistence/repository/file"
+	file2 "github.com/goairix/app/internal/infrastructure/persistence/repository/file"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository/permission"
-	"github.com/goairix/app/internal/infrastructure/pkg/telemetry"
+	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
+	"github.com/goairix/app/internal/infrastructure/pkg/storage"
 	"github.com/goairix/app/internal/interfaces/grpc"
 	service4 "github.com/goairix/app/internal/interfaces/grpc/service"
-	"github.com/goairix/app/internal/interfaces/http"
-	file2 "github.com/goairix/app/internal/interfaces/http/handler/file"
+	"github.com/goairix/app/internal/interfaces/http/handler/file"
 	"github.com/goairix/app/internal/interfaces/http/handler/passport"
-	"github.com/goairix/app/internal/interfaces/websocket"
 )
 
 // Injectors from wire.go:
 
-// initApp wires providers after the initial configuration has been loaded.
-func initApp(ctx context.Context, cfg *config.Config, monitor *telemetry.Monitor) (*App, error) {
-	logger, err := provider.ProvideLogger(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-	transactionManager, err := provider.ProvideDB(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-	client, err := provider.ProvideRedis(cfg)
-	if err != nil {
-		return nil, err
-	}
-	mqClient, err := provider.ProvideMessageQueue(cfg)
-	if err != nil {
-		return nil, err
-	}
-	storage, err := provider.ProvideStorage(cfg)
-	if err != nil {
-		return nil, err
-	}
-	avatarPaths := user.NewAvatarPaths(storage)
-	userRepository := cache.NewCachedUserRepository(transactionManager, avatarPaths)
-	userDomainService := service.NewUserDomainService(userRepository)
-	adminRepository := permission.NewAdminRepository(transactionManager)
-	passportApplicationService := service2.NewPassportApplicationService(userRepository, userDomainService, adminRepository, avatarPaths)
-	passportHandler := passport.NewPassportHandler(passportApplicationService)
-	fileRepository := file.NewFileRepository(transactionManager)
-	uploaderRepository := file.NewUploaderRepository(transactionManager)
-	fileStorage := provider.ProvideFileStoragePort(storage)
+// Each injector constructs one business entry from resources owned by App.
+func wirePassport(tm transactions.TransactionManager, st *storage.Storage, cache2 contracts.Cache, wechat service.WeChatLogin) *passport.Handler {
+	avatarPaths := user.NewAvatarPaths(st)
+	userRepository := cache.NewCachedUserRepository(tm, avatarPaths, cache2)
+	userDomainService := service2.NewUserDomainService(userRepository)
+	adminRepository := permission.NewAdminRepository(tm)
+	passportApplicationService := service.NewPassportApplicationService(userRepository, userDomainService, adminRepository, avatarPaths, wechat)
+	handler := passport.NewPassportHandler(passportApplicationService)
+	return handler
+}
+
+func wireUpload(cfg *config.Config, tm transactions.TransactionManager, st *storage.Storage, bus event.Bus) *file.UploaderHandler {
+	fileRepository := file2.NewFileRepository(tm, st)
+	uploaderRepository := file2.NewUploaderRepository(tm)
+	fileStorage := provider.ProvideFileStoragePort(st)
 	filePolicy := provider.ProvideFilePolicyPort(cfg)
 	uploaderDomainService := decorator.NewUploaderDomainServiceWithTracing(fileRepository, uploaderRepository, fileStorage, filePolicy)
-	bus := provider.ProvideEventBus(mqClient)
 	eventPublisher := provider.ProvideEventPublisherPort(bus)
-	portTransactionManager := provider.ProvideTransactionManagerPort(transactionManager)
-	uploaderApplicationService := service3.NewUploaderApplicationService(uploaderDomainService, eventPublisher, portTransactionManager, fileRepository, uploaderRepository, fileStorage)
-	uploaderHandler := file2.NewUploaderHandler(uploaderApplicationService)
-	handlerRegistry := http.NewHandlerRegistry(passportHandler, uploaderHandler)
-	textMessageHandler := websocket.NewTextMessageHandler()
-	binaryMessageHandler := websocket.NewBinaryMessageHandler()
-	webSocket := websocket.NewWebSocket(passportApplicationService, textMessageHandler, binaryMessageHandler)
-	fileUploadedHandler := handler.NewFileUploadedHandler()
-	eventHandlerRegistry := event.NewHandlerRegistry(fileUploadedHandler)
+	transactionManager := provider.ProvideTransactionManagerPort(tm)
+	uploaderApplicationService := service3.NewUploaderApplicationService(uploaderDomainService, eventPublisher, transactionManager, fileRepository, uploaderRepository, fileStorage)
+	uploaderHandler := file.NewUploaderHandler(uploaderApplicationService)
+	return uploaderHandler
+}
+
+func wireFileGRPC(tm transactions.TransactionManager, st *storage.Storage) *grpc.ServiceRegistry {
+	fileRepository := file2.NewFileRepository(tm, st)
 	fileDomainService := decorator.NewFileDomainServiceWithTracing(fileRepository)
 	fileApplicationService := service3.NewFileApplicationService(fileDomainService)
 	fileService := service4.NewFileService(fileApplicationService)
 	serviceRegistry := grpc.NewServiceRegistry(fileService)
-	server := provider.ProvideHTTPServer(cfg, handlerRegistry)
-	grpcServer := provider.ProvideGRPCServer(cfg, serviceRegistry)
-	websocketServer := provider.ProvideWebSocketServer(cfg, webSocket)
-	healthServer := provider.ProvideHealthServer(cfg)
-	consumerService := provider.ProvideEventConsumerService(mqClient, logger)
-	eventServer := provider.ProvideEventServer(cfg, consumerService, eventHandlerRegistry)
-	app := NewApp(cfg, monitor, logger, transactionManager, client, mqClient, storage, handlerRegistry, webSocket, eventHandlerRegistry, serviceRegistry, server, grpcServer, websocketServer, healthServer, bus, consumerService, eventServer)
-	return app, nil
+	return serviceRegistry
 }

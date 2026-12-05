@@ -51,9 +51,15 @@ func TestTraceHandler(t *testing.T) {
 	prev := config.Current()
 	t.Cleanup(func() { config.Publish(prev) })
 	config.Publish(&config.Config{App: config.AppConfig{Name: "trace-test"}})
-	if err := logger.InitLogger(config.Current()); err != nil {
+	closeLog, err := logger.InitLogger(config.Current())
+	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() {
+		if err := closeLog(); err != nil {
+			t.Error(err)
+		}
+	})
 	rec := tracetest.NewSpanRecorder()
 	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
 	defer func() {

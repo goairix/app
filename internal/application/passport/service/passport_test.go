@@ -62,7 +62,7 @@ func TestAdminTokenLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	admin := &permissionModel.Admin{ID: math.MaxUint64, Username: username, SafePassword: password, Status: sharedVO.BinaryStatusTrue}
 	repo := &loginAdmins{admin: admin}
-	svc := NewPassportApplicationService(nil, nil, repo, nil)
+	svc := NewPassportApplicationService(nil, nil, repo, nil, nil)
 	login := &command.LoginCommand{UserType: "ams", Username: username.Value(), Password: "B7p!m2Qr"}
 	first, err := svc.Login(ctx, login)
 	require.NoError(t, err)
@@ -212,7 +212,7 @@ func TestUserTokenChecksCurrentStatus(t *testing.T) {
 	configureTokens(t)
 	user := &userModel.User{ID: uuid.New()}
 	repo := &loginUsers{profile: user, enabled: true}
-	svc := NewPassportApplicationService(repo, nil, nil, nil)
+	svc := NewPassportApplicationService(repo, nil, nil, nil, nil)
 	data := map[string]any{"user_id": user.ID.String(), "platform_type": valueobject.PlatformWxMinioProgram.String()}
 	tokens, err := token.GenerateToken("user", data, nil)
 	require.NoError(t, err)
@@ -231,7 +231,7 @@ func TestUserTokenChecksCurrentStatus(t *testing.T) {
 
 func TestInvalidTokenClaimsAreRejected(t *testing.T) {
 	configureTokens(t)
-	svc := NewPassportApplicationService(nil, nil, nil, nil)
+	svc := NewPassportApplicationService(nil, nil, nil, nil, nil)
 	for _, tc := range []struct {
 		userType string
 		data     map[string]any
@@ -250,4 +250,56 @@ func TestInvalidTokenClaimsAreRejected(t *testing.T) {
 		_, err = svc.RefreshToken(t.Context(), tokens.RefreshToken.(string))
 		require.ErrorIs(t, err, passportErrors.ErrTokenInvalid)
 	}
+}
+
+func TestHandshakeVerifierUsesAccountStatus(t *testing.T) {
+	configureTokens(t)
+	user := &userModel.User{ID: uuid.New()}
+	repo := &loginUsers{profile: user, enabled: true}
+	verifier := NewTokenVerifier(repo, nil)
+	tokens, err := token.GenerateToken("user", map[string]any{"user_id": user.ID.String(), "platform_type": valueobject.PlatformWxMinioProgram.String()}, nil)
+	require.NoError(t, err)
+	cmd := &command.VerifyTokenCommand{UserType: "user", Token: tokens.Token.(string)}
+	identity, err := verifier.VerifyToken(t.Context(), cmd)
+	require.NoError(t, err)
+	require.Equal(t, user.ID.String(), identity["user_id"])
+	repo.enabled = false
+	_, err = verifier.VerifyToken(t.Context(), cmd)
+	require.ErrorIs(t, err, userErrors.ErrUserDisabled)
+}
+
+type verifiedWeChat struct {
+	code, phoneCode, phoneOpenID string
+	phone                        string
+}
+
+func (w *verifiedWeChat) IDsByCode(_ context.Context, code string) (string, string, error) {
+	w.code = code
+	return "verified-open-id", "verified-union-id", nil
+}
+func (w *verifiedWeChat) PhoneNumber(_ context.Context, code, openID string) (string, error) {
+	w.phoneCode, w.phoneOpenID = code, openID
+	return w.phone, nil
+}
+
+func TestLoginUsesVerifiedPhoneAndIdentity(t *testing.T) {
+	configureTokens(t)
+	users := &loginUsers{}
+	wx := &verifiedWeChat{}
+	svc := NewPassportApplicationService(users, userService.NewUserDomainService(users), nil, loginAvatar{}, wx)
+	cmd := &command.LoginCommand{UserType: "user", GrantType: "wx_telephone", WxCode: "login-code", Code: "phone-code"}
+
+	_, err := svc.Login(t.Context(), cmd)
+	require.ErrorIs(t, err, userErrors.ErrUserWxTelephoneParsingFailed)
+	require.Nil(t, users.created)
+	wx.phone = "13800138000"
+	login, err := svc.Login(t.Context(), cmd)
+	require.NoError(t, err)
+	require.True(t, login.Registered)
+	require.Equal(t, "login-code", wx.code)
+	require.Equal(t, "phone-code", wx.phoneCode)
+	require.Equal(t, "verified-open-id", wx.phoneOpenID)
+	require.Equal(t, wx.phone, users.created.Telephone.Value())
+	require.Equal(t, "verified-open-id", users.created.WxMiniProgramOpenID.Value())
+	require.Equal(t, "verified-union-id", users.created.WxUnionID.Value())
 }

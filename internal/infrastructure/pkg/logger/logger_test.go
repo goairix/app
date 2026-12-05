@@ -46,7 +46,9 @@ func TestZapOutputs(t *testing.T) {
 			cfg := &config.Config{App: config.AppConfig{Name: "orders", Debug: true}}
 			cfg.Monitor.Enabled = tc.monitor
 			cfg.Monitor.Log.OtlpEnabled = tc.export
-			require.NoError(t, logger.InitLogger(cfg))
+			closeLog, err := logger.InitLogger(cfg)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, closeLog()) })
 			raw := logger.ZapLogger().Named("worker").With(zap.Int("worker_id", 7))
 			raw.Debug("worker ready")
 			require.PanicsWithValue(t, "worker panic", func() { logger.Panic(t.Context(), "worker panic") })

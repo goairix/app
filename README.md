@@ -86,7 +86,7 @@
 ### 环境要求
 
 - Go 1.26.11+
-- PostgreSQL 或 MySQL
+- PostgreSQL 或 MySQL。启用 PostgreSQL 迁移前，目标库须提供 `uuid_generate_v7() RETURNS uuid`，账户与文件表用它生成 UUID 主键。
 - Redis
 - RabbitMQ (可选)
 
@@ -213,12 +213,9 @@ app 默认关闭网关接入。`gateway.enabled: false` 时，app 跳过网关�
 
 ### 依赖注入
 
-使用 Google Wire 进行依赖注入，配置文件位于 `internal/di/`：
+在 `internal/di/components.go` 为每个业务入口声明必需组件、出站 gRPC 目标和装配函数。启动时统一校验，再为所选入口共享连接。新增入口的 Wire 构造函数放在 `internal/di/wire.go`，在 `internal/di/entries.go` 挂载到对应协议。变更后运行 `make wire`。
 
-- `wire.go`: Wire 配置
-- `app.go`: 应用程序组装
-- `provider.go`: 服务提供者
-- `module.go`: 模块定义
+`grpc_client.targets` 按逻辑名称配置下游。例如，`accounts: {mode: fixed, address: "127.0.0.1:9000"}` 直连地址，`accounts: {mode: discovery, service_name: "user.MemberService"}` 使用发现服务。仅声明使用 `accounts` 的入口会取得该连接。两种模式均可以单独关闭本地 gRPC 监听和发布。
 
 ## 📊 可观测性
 

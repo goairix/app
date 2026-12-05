@@ -3,6 +3,8 @@ package cache
 import (
 	"testing"
 
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/driver"
+
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -22,7 +24,9 @@ func TestCachedAvatarPublicURL(t *testing.T) {
 	st, err := storage.Init(cfg)
 	require.NoError(t, err)
 	paths := userAdapter.NewAvatarPaths(st)
-	repo := NewCachedUserRepository(nil, paths).(*cachedUserRepository)
+	profiles := driver.NewMemoryCache()
+	t.Cleanup(func() { require.NoError(t, profiles.Close()) })
+	repo := NewCachedUserRepository(nil, paths, profiles).(*cachedUserRepository)
 
 	for _, tc := range []struct{ cached, path string }{
 		{"", "static/avatar.png"},

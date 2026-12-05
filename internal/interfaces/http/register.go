@@ -1,22 +1,6 @@
 package http
 
-import (
-	"github.com/goairix/app/internal/interfaces/http/handler/file"
-	"github.com/goairix/app/internal/interfaces/http/handler/passport"
-)
+import "github.com/gin-gonic/gin"
 
-// HandlerRegistry 控制器注册表
-type HandlerRegistry struct {
-	PassportHandler *passport.Handler
-	UploaderHandler *file.UploaderHandler
-}
-
-func NewHandlerRegistry(
-	passportHandler *passport.Handler,
-	uploaderHandler *file.UploaderHandler,
-) *HandlerRegistry {
-	return &HandlerRegistry{
-		PassportHandler: passportHandler,
-		UploaderHandler: uploaderHandler,
-	}
-}
+// HandlerRegistry holds only the routes selected by the application's business entries.
+type HandlerRegistry struct{ Routes []func(*gin.Engine) }

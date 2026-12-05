@@ -4,6 +4,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/goairix/app/internal/infrastructure/persistence/cache/driver"
+
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/postgres"
@@ -48,7 +50,9 @@ func TestAccountWritesAndLoginLookupsAcrossInstances(t *testing.T) {
 	require.NoError(t, err)
 	tm := transactions.NewGormTransactionManager(db)
 	paths := userAdapter.NewAvatarPaths(st)
-	writer, reader := NewCachedUserRepository(tm, paths), NewCachedUserRepository(tm, paths)
+	profiles := driver.NewMemoryCache()
+	t.Cleanup(func() { require.NoError(t, profiles.Close()) })
+	writer, reader := NewCachedUserRepository(tm, paths, profiles), NewCachedUserRepository(tm, paths, profiles)
 	tel, err := sharedVO.NewTelephone("13800138000")
 	require.NoError(t, err)
 	mini, err := valueobject.NewWxMiniProgramOpenID("mini")

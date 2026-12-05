@@ -1,8 +1,7 @@
 package storage
 
 import (
-	"sync"
-	"sync/atomic"
+	"errors"
 
 	"github.com/goairix/fs/driver/local"
 
@@ -10,20 +9,19 @@ import (
 	"github.com/goairix/app/internal/infrastructure/pkg/redis"
 )
 
-var current atomic.Pointer[Storage]
-var initMu sync.Mutex
+// Init opens storage with file-backed multipart state when no external client is needed.
+func Init(c *config.Config) (*Storage, error) { return Open(c, nil) }
 
-func Init(c *config.Config) (*Storage, error) {
-	initMu.Lock()
-	defer initMu.Unlock()
-	if existing := Instance(); existing != nil {
-		return existing, nil
-	}
+// Open binds the storage driver to the Redis client acquired by this application.
+func Open(c *config.Config, main redis.Client) (*Storage, error) {
 	var localMultipartStorage local.MultipartStorage
 	if c.Storage.Driver == "local" {
 		switch c.Storage.Local.MultipartStorage {
 		case "redis":
-			localMultipartStorage = NewRedisMultipartStorage(redis.MainClient(), "")
+			if main == nil {
+				return nil, errors.New("storage.local.multipart_storage requires Redis")
+			}
+			localMultipartStorage = NewRedisMultipartStorage(main, "")
 		default:
 			// 默认为文件
 			localMultipartStorage = nil
@@ -98,11 +96,5 @@ func Init(c *config.Config) (*Storage, error) {
 		return nil, err
 	}
 	s := &Storage{driver: driver, cdnDomain: cfg.CdnDomain}
-	current.Store(s)
 	return s, nil
-}
-
-// Instance 获取文件存储器实例
-func Instance() *Storage {
-	return current.Load()
 }

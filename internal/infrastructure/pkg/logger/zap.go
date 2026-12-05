@@ -16,7 +16,7 @@ import (
 
 const logFileExt = ".log"
 
-func newZapLogger(cfg *config.Config, exportLogs bool) (*zap.Logger, error) {
+func newZapLogger(cfg *config.Config, exportLogs bool) (*zap.Logger, func() error, error) {
 	zapEncoderConfig := zapcore.EncoderConfig{
 		MessageKey:   "msg",                       // 结构化（json）输出：msg的key
 		LevelKey:     "level",                     // 结构化（json）输出：日志级别的key（INFO，WARN，ERROR等）
@@ -34,7 +34,7 @@ func newZapLogger(cfg *config.Config, exportLogs bool) (*zap.Logger, error) {
 
 	fileWriter, err := logFileWriter(cfg.App.Name)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	level := zapcore.InfoLevel
@@ -48,10 +48,10 @@ func newZapLogger(cfg *config.Config, exportLogs bool) (*zap.Logger, error) {
 	if exportLogs {
 		provider = otel.GetLoggerProvider()
 	}
-	return otelzap.New(local, "github.com/goairix/app", provider, zap.AddCaller(), zap.AddStacktrace(zap.WarnLevel)), nil
+	return otelzap.New(local, "github.com/goairix/app", provider, zap.AddCaller(), zap.AddStacktrace(zap.WarnLevel)), fileWriter.Close, nil
 }
 
-func logFileWriter(name string) (io.Writer, error) {
+func logFileWriter(name string) (io.WriteCloser, error) {
 	filename := config.LogPath + "/" + name
 	return rotateLogs.New(
 		filename+".%Y-%m-%d"+logFileExt,

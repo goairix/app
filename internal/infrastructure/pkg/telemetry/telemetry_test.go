@@ -142,7 +142,9 @@ func TestConfiguredTransports(t *testing.T) {
 			counter, err := metrics.Meter().Int64Counter("checkout.metrics")
 			require.NoError(t, err)
 			counter.Add(spanCtx, 1)
-			require.NoError(t, logger.InitLogger(cfg.Config))
+			closeLog, err := logger.InitLogger(cfg.Config)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, closeLog()) })
 			logger.Debug(spanCtx, "filtered debug")
 			logger.Info(spanCtx, "checkout.logs", logger.AddField("order", 42))
 			var local struct {

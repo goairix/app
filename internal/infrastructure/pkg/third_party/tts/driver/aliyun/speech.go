@@ -4,15 +4,16 @@ import (
 	"context"
 	"io"
 	"log"
+	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	nls "github.com/aliyun/alibabacloud-nls-go-sdk"
 	"github.com/bytedance/sonic"
 	"github.com/pkg/errors"
 
-	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/pkg/helper"
 	"github.com/goairix/app/internal/infrastructure/pkg/third_party/tts/driver"
 )
@@ -32,35 +33,53 @@ type SpeechResult struct {
 	} `json:"payload"`
 }
 
+// recognition contains the SDK operations on an already connected stream.
+type recognition interface {
+	SendAudioData([]byte) error
+	Stop() (chan bool, error)
+	Shutdown()
+}
+
+// recognitionStream owns one SDK socket, shared by its writer and shutdown.
+type recognitionStream struct {
+	recognition
+	once sync.Once
+}
+
+func (stream *recognitionStream) close() { stream.once.Do(stream.Shutdown) }
+
 // Speech 阿里云语音识别实现
 type Speech struct {
-	recognition      *nls.SpeechRecognition
+	active           atomic.Pointer[recognitionStream]
 	resultChannel    chan *driver.Text
 	errorChannel     chan error
 	connectionToken  string
 	appKey           string
+	url, format      string
 	logger           *nls.NlsLogger
-	started          bool
 	mutex            sync.Mutex
 	initCompleteChan chan struct{}
 }
 
 // NewSpeech 创建阿里云语音识别实例
-func NewSpeech() (*Speech, error) {
-	token, err := GetToken()
+func (service *Service) NewSpeech(ctx context.Context) (*Speech, error) {
+	token, err := service.GetToken(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	logger := nls.NewNlsLogger(os.Stderr, "SpeechRecognition: ", log.LstdFlags|log.Lmicroseconds)
 
+	endpoint := service.RecognitionURL
+	if endpoint == "" {
+		endpoint = nls.DEFAULT_URL
+	}
 	return &Speech{
-		resultChannel:   make(chan *driver.Text),
-		errorChannel:    make(chan error),
+		url:             endpoint,
+		format:          service.Config.ThirdParty.TTS.SpeechVoiceFormat,
 		connectionToken: token.Token.Id,
-		appKey:          config.Current().ThirdParty.TTS.Provider.Aliyun.AppKey,
+		appKey:          service.Config.ThirdParty.TTS.Provider.Aliyun.AppKey,
 		logger:          logger,
-		started:         false,
 	}, nil
 }
 
@@ -73,12 +92,12 @@ func (s *Speech) ConvertSpeechToText(ctx context.Context, reader io.Reader) (*dr
 	}
 
 	// 创建上下文，设置超时
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	// 启动流式识别
 	textChan, errChan, err := s.StartStreamRecognition(ctx, driver.SpeechRecognitionConfig{
-		Format:                      config.Current().ThirdParty.TTS.SpeechVoiceFormat,
+		Format:                      s.format,
 		SampleRate:                  16000,
 		EnableIntermediateResult:    false,
 		EnablePunctuationPrediction: true,
@@ -157,12 +176,15 @@ func (s *Speech) StartStreamRecognition(ctx context.Context, config driver.Speec
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	if s.started {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	if s.active.Load() != nil {
 		return nil, nil, errors.New("语音识别已经启动")
 	}
 
 	// 创建连接配置
-	connConfig := nls.NewConnectionConfigWithToken(nls.DEFAULT_URL, s.appKey, s.connectionToken)
+	connConfig := nls.NewConnectionConfigWithToken(s.url, s.appKey, s.connectionToken)
 
 	// 创建结果和错误通道
 	s.resultChannel = make(chan *driver.Text, 10)
@@ -184,8 +206,6 @@ func (s *Speech) StartStreamRecognition(ctx context.Context, config driver.Speec
 		return nil, nil, err
 	}
 
-	s.recognition = recognition
-
 	// 设置识别参数
 	param := nls.DefaultSpeechRecognitionParam()
 	if config.Format != "" {
@@ -199,12 +219,12 @@ func (s *Speech) StartStreamRecognition(ctx context.Context, config driver.Speec
 	param.EnableInverseTextNormalization = config.EnableITN
 
 	// 启动识别
-	_, err = s.recognition.Start(param, nil)
+	_, err = recognition.Start(param, nil)
 	if err != nil {
 		return nil, nil, err
 	}
 
-	s.started = true
+	s.active.Store(&recognitionStream{recognition: recognition})
 
 	return s.resultChannel, s.errorChannel, nil
 }
@@ -214,20 +234,24 @@ func (s *Speech) SendAudioStream(ctx context.Context, data []byte) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
-	if !s.started || s.recognition == nil {
+	stream := s.active.Load()
+	if stream == nil {
 		return errors.New("语音识别未启动")
 	}
 
 	// 发送音频数据，最多重试3次
 	var err error
 	for i := 0; i < 3; i++ {
-		err = s.recognition.SendAudioData(data)
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
+		err = stream.SendAudioData(data)
 		if err == nil {
 			return nil
 		}
 
 		// 如果是连接关闭错误，不再重试
-		if err.Error() == "use of closed network connection" {
+		if errors.Is(err, net.ErrClosed) {
 			break
 		}
 
@@ -240,20 +264,31 @@ func (s *Speech) SendAudioStream(ctx context.Context, data []byte) error {
 
 // StopStreamRecognition 停止流式语音识别
 func (s *Speech) StopStreamRecognition(ctx context.Context) error {
+	stream := s.active.Load()
+	if stream == nil {
+		return nil
+	}
+
+	// The SDK writes both audio and Stop synchronously without a deadline.
+	// Closing its socket must be possible while either write holds the mutex.
+	grace, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	interrupt := context.AfterFunc(grace, stream.close)
+	defer interrupt()
+
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-
-	if !s.started || s.recognition == nil {
-		return nil // 已经停止，不返回错误
+	if s.active.Load() != stream {
+		return nil
 	}
 
 	// 停止发送音频
-	_, err := s.recognition.Stop()
+	_, err := stream.Stop()
 	// 即使出错也继续清理资源
 
 	// 关闭连接
-	s.recognition.Shutdown()
-	s.started = false
+	stream.close()
+	s.active.Store(nil)
 
 	// 主动发送一个最终结果，确保客户端收到is_end=true的消息
 	if s.resultChannel != nil {
@@ -294,6 +329,8 @@ func (s *Speech) onTaskFailed(text string, param any) {
 }
 
 func (s *Speech) onStarted(text string, param any) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
 	// 识别已启动
 	s.logger.Printf("Recognition started: %s", text)
 

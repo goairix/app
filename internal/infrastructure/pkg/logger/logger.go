@@ -36,15 +36,15 @@ func ZapLogger() *zap.Logger {
 
 var _logger *logger
 
-// InitLogger 初始化日志
-func InitLogger(cfg *config.Config) error {
+// InitLogger installs the application logger and transfers ownership of its rotating file.
+func InitLogger(cfg *config.Config) (func() error, error) {
 	exportLogs := cfg.Monitor.IsEnabled() && cfg.Monitor.Log.OtlpEnabled
-	raw, err := newZapLogger(cfg, exportLogs)
+	raw, closeLog, err := newZapLogger(cfg, exportLogs)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	_logger = &logger{raw: raw, caller: raw.WithOptions(zap.AddCallerSkip(2)), exportLogs: exportLogs}
-	return nil
+	return closeLog, nil
 }
 
 func (l *logger) log(ctx context.Context, level zapcore.Level, message string, fields ...Field) {

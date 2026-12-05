@@ -18,12 +18,13 @@ import (
 )
 
 type fileRepository struct {
+	storage           *storage.Storage // resolves public URLs with this service’s configured driver
 	baseTraceSpanName string
 	txManager         transactions.TransactionManager
 }
 
-func NewFileRepository(txManager transactions.TransactionManager) fileDomainRepository.FileRepository {
-	return &fileRepository{
+func NewFileRepository(txManager transactions.TransactionManager, st *storage.Storage) fileDomainRepository.FileRepository {
+	return &fileRepository{storage: st,
 		baseTraceSpanName: "infrastructure.persistence.repository.file.FileRepository",
 		txManager:         txManager,
 	}
@@ -169,7 +170,7 @@ func (repo *fileRepository) fileFromModel(ctx context.Context, m file.File) *mod
 		MediaType: valueobject.MediaType(m.MediaType),
 		Name:      valueobject.FileName(m.Name),
 		NameIndex: m.NameIndex,
-		Path:      storage.Instance().FullUrl(ctx, m.Path),
+		Path:      repo.storage.FullUrl(ctx, m.Path),
 		Size:      m.Size,
 		Ext:       m.Ext,
 		MimeType:  m.MimeType,

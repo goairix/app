@@ -1,9 +1,11 @@
 package db
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log"
-	"time"
 
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
@@ -13,20 +15,11 @@ import (
 	"github.com/goairix/app/internal/infrastructure/config"
 )
 
-var db *gorm.DB
-var dbDriver string
-
-func initMainDB(cfg *config.Config) (*gorm.DB, error) {
-	var err error
-	var dsn string
-	var driver string
-
-	var maxIdleConn, maxOpenConn, connMaxLifetime int
-
+func initMainDB(ctx context.Context, cfg *config.Config) (*gorm.DB, error) {
 	var dbConnector gorm.Dialector
 	switch cfg.Database.Driver {
 	case "mysql":
-		dsn = fmt.Sprintf(
+		dsn := fmt.Sprintf(
 			"%s:%s@tcp(%s:%d)/%s",
 			cfg.Database.Username,
 			cfg.Database.Password,
@@ -34,9 +27,9 @@ func initMainDB(cfg *config.Config) (*gorm.DB, error) {
 			cfg.Database.Port,
 			cfg.Database.Database,
 		) + "?charset=utf8mb4&parseTime=True&loc=Asia%2FShanghai"
-		dbConnector = mysql.Open(dsn)
+		dbConnector = &mysqlStartup{Dialector: mysql.Open(dsn).(*mysql.Dialector), ctx: ctx}
 	case "postgres":
-		dsn = fmt.Sprintf(
+		dsn := fmt.Sprintf(
 			"host=%s user=%s password=%s dbname=%s port=%d sslmode=disable TimeZone=Asia/Shanghai",
 			cfg.Database.Host,
 			cfg.Database.Username,
@@ -49,11 +42,43 @@ func initMainDB(cfg *config.Config) (*gorm.DB, error) {
 		return nil, fmt.Errorf("unsupported database driver %q", cfg.Database.Driver)
 	}
 
-	dbDriver = driver
+	return openDatabase(ctx, dbConnector)
+}
 
-	db, err = gorm.Open(dbConnector, &gorm.Config{
+// MySQL uses a version query during dialect initialization to enable server-specific SQL.
+type mysqlStartup struct {
+	*mysql.Dialector
+	ctx context.Context
+}
+
+func (m *mysqlStartup) Initialize(db *gorm.DB) error {
+	pool, err := sql.Open(mysql.DefaultDriverName, m.DSN)
+	if err != nil {
+		return err
+	}
+	m.Conn = mysqlVersionQuery{DB: pool, ctx: m.ctx}
+	err = m.Dialector.Initialize(db)
+	// Restore the original dialector and pool before GORM wraps statements or closes a failed initialization.
+	m.Conn = pool
+	db.ConnPool = pool
+	db.Dialector = m.Dialector
+	return err
+}
+
+type mysqlVersionQuery struct {
+	*sql.DB
+	ctx context.Context
+}
+
+// QueryRowContext applies startup cancellation to GORM's SELECT VERSION(), which uses a background context.
+func (p mysqlVersionQuery) QueryRowContext(_ context.Context, query string, args ...any) *sql.Row {
+	return p.DB.QueryRowContext(p.ctx, query, args...)
+}
+
+func openDatabase(ctx context.Context, dbConnector gorm.Dialector) (*gorm.DB, error) {
+	db, err := gorm.Open(dbConnector, &gorm.Config{
+		DisableAutomaticPing:                     true, // PingContext below keeps startup cancellation and pool ownership together.
 		SkipDefaultTransaction:                   true, // 禁用默认事务
-		PrepareStmt:                              true, // 预编译sql
 		DisableForeignKeyConstraintWhenMigrating: true, // 禁用创建外键约束
 		NamingStrategy: schema.NamingStrategy{
 			SingularTable: true, // 禁止表名复数
@@ -69,12 +94,14 @@ func initMainDB(cfg *config.Config) (*gorm.DB, error) {
 		return nil, err
 	}
 
-	// 连接池
-	sqlDB.SetMaxIdleConns(maxIdleConn)                                     // 连接池最大允许的空闲连接数，如果没有sql任务需要执行的连接数大于该值，超过的连接会被连接池关闭。
-	sqlDB.SetMaxOpenConns(maxOpenConn)                                     // 连接池最大连接数
-	sqlDB.SetConnMaxLifetime(time.Second * time.Duration(connMaxLifetime)) // 连接空闲超时
+	if err := sqlDB.PingContext(ctx); err != nil {
+		return nil, errors.Join(fmt.Errorf("ping main database: %w", err), sqlDB.Close())
+	}
 
+	sqlDB.SetMaxIdleConns(0)
 	log.Println("main database connection successful")
 
+	// GORM v1.31 keeps a permanent expiry goroutine per prepared-statement cache.
+	// Leave statement caching to the SQL driver so this pool can shut down completely.
 	return db, nil
 }

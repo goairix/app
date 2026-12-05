@@ -36,7 +36,7 @@ func run(ctx context.Context) (err error) {
 		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
 			err = nil
 		}
-		err = errors.Join(err, shutdown(total, started, pubs.Withdraw, app.CloseResources, app.Monitor.Shutdown))
+		err = errors.Join(err, shutdown(total, started, pubs.Withdraw, app.CloseResources, app.ShutdownMonitor))
 	}()
 	pubs, err = provider.NewPublications(runCtx, app.Config)
 	if err != nil {
@@ -45,10 +45,7 @@ func run(ctx context.Context) (err error) {
 	if err := app.StartConfigWatcher(runCtx); err != nil {
 		return fmt.Errorf("配置热更新启动失败: %w", err)
 	}
-	for _, svc := range []server.Server{app.EventServer, app.GRPCServer, app.HTTPServer, app.WSServer, app.HealthServer} {
-		if !svc.IsEnabled() {
-			continue
-		}
+	for _, svc := range app.Servers() {
 		if err := context.Cause(runCtx); err != nil {
 			return err
 		}

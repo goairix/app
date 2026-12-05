@@ -3,8 +3,8 @@ package trace
 import (
 	"context"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 )
 
 var tracer trace.Tracer
@@ -14,7 +14,7 @@ func SetTracer(t trace.Tracer) { tracer = t }
 func Tracer() trace.Tracer {
 	if tracer == nil {
 		// 返回一个 no-op tracer 而不是 nil
-		return otel.Tracer("fallback")
+		return noop.NewTracerProvider().Tracer("")
 	}
 	return tracer
 }
