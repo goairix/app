@@ -44,3 +44,12 @@ func TestDatabasePoolDefaultsAndExplicitZero(t *testing.T) {
 		require.Equal(t, tc.lifetime, cfg.Database.ConnMaxLifetime)
 	}
 }
+
+func TestDatabaseTraceEnvironmentOverride(t *testing.T) {
+	v := viper.New()
+	v.Set("database.tracer_enable", false)
+	t.Setenv("MAIN_DB_TRACER_ENABLE", "true")
+	cfg, err := decodeConfig(v)
+	require.NoError(t, err)
+	require.True(t, cfg.Database.TracerEnable)
+}

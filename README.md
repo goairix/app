@@ -152,7 +152,7 @@ make lint
 # 应用配置
 APP_ENV=dev                    # 环境：dev/prod
 APP_DEBUG=true                 # 调试模式
-APP_DOMAIN=http://127.0.0.1:8080
+APP_DOMAIN=http://127.0.0.1:8080  # 供业务读取的对外 URL，监听地址由 server 配置
 
 # 服务端口
 SERVER_HTTP_PORT=8080          # HTTP 服务端口
@@ -163,6 +163,7 @@ SERVER_HEALTH_CHECK_PORT=5000  # 健康检查端口
 MAIN_DB_HOST=localhost
 MAIN_DB_PORT=5432
 MAIN_DB_DATABASE=app
+MAIN_DB_TRACER_ENABLE=false    # 配合 monitor.enabled 开启请求内 SQL span
 MAIN_DB_USERNAME=postgres
 MAIN_DB_PASSWORD=your_password
 
@@ -215,7 +216,7 @@ app 默认关闭网关接入。`gateway.enabled: false` 时，app 跳过网关�
 
 应用只有一个 Wire 注入函数 `internal/di/wire.go` 中的 `initApp`。各业务模块在 `internal/di/modules/` 维护自己的 provider set。后台任务也可以通过构造函数注入相同的应用服务。
 
-`grpc_client.targets` 按逻辑名称配置下游。例如，`accounts: {mode: fixed, address: "127.0.0.1:9000"}` 直连地址，`accounts: {mode: discovery, service_name: "user.MemberService"}` 使用发现服务。按业务需要将目标名传给启动装配；没有出站调用的服务使用空列表。两种模式均可以单独关闭本地 gRPC 监听和发布。
+`grpc_client.targets` 按逻辑名称配置下游。例如，`accounts: {mode: fixed, address: "127.0.0.1:9000"}` 直连地址，`accounts: {mode: discovery, service_name: "user.MemberService"}` 使用发现服务。默认的 `di.InitApp(ctx)` 只装配本地业务。需要下游时，在进程入口改用 `di.InitAppWithTargets(ctx, []string{"accounts"})` 并将连接传给对应的业务适配器。两种模式均可以单独关闭本地 gRPC 监听和发布。
 
 ## 📊 可观测性
 

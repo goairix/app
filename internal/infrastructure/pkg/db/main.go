@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"net/url"
+	"strconv"
 
 	"gorm.io/driver/mysql"
 	"gorm.io/driver/postgres"
@@ -32,20 +34,27 @@ func initMainDB(ctx context.Context, cfg *config.Config) (*gorm.DB, error) {
 			ctx:       ctx,
 		}
 	case "postgres":
-		dsn := fmt.Sprintf(
-			"host=%s user=%s password=%s dbname=%s port=%d sslmode=disable TimeZone=Asia/Shanghai",
-			cfg.Database.Host,
-			cfg.Database.Username,
-			cfg.Database.Password,
-			cfg.Database.Database,
-			cfg.Database.Port,
-		)
-		dbConnector = postgres.Open(dsn)
+		dbConnector = postgres.Open(postgresDSN(cfg.Database))
 	default:
 		return nil, fmt.Errorf("unsupported database driver %q", cfg.Database.Driver)
 	}
 
-	return openDatabase(ctx, dbConnector, cfg.Database)
+	return openDatabase(ctx, dbConnector, cfg)
+}
+
+func postgresDSN(cfg config.DatabaseConfig) string {
+	params := url.Values{}
+	params.Set("host", cfg.Host)
+	params.Set("port", strconv.Itoa(cfg.Port))
+	params.Set("dbname", cfg.Database)
+	params.Set("sslmode", "disable")
+	dsn := url.URL{
+		Scheme: "postgres",
+		User:   url.UserPassword(cfg.Username, cfg.Password),
+		// The GORM dialector reads the IANA time zone from the raw DSN.
+		RawQuery: "TimeZone=Asia/Shanghai&" + params.Encode(),
+	}
+	return dsn.String()
 }
 
 // MySQL uses a version query during dialect initialization to enable server-specific SQL.
@@ -81,7 +90,7 @@ func (p mysqlVersionQuery) QueryRowContext(_ context.Context, query string, args
 	return p.DB.QueryRowContext(p.ctx, query, args...)
 }
 
-func openDatabase(ctx context.Context, dbConnector gorm.Dialector, cfg config.DatabaseConfig) (*gorm.DB, error) {
+func openDatabase(ctx context.Context, dbConnector gorm.Dialector, cfg *config.Config) (*gorm.DB, error) {
 	db, err := gorm.Open(dbConnector, &gorm.Config{
 		// PingContext below keeps startup cancellation and pool ownership together.
 		DisableAutomaticPing:                     true,
@@ -90,7 +99,7 @@ func openDatabase(ctx context.Context, dbConnector gorm.Dialector, cfg config.Da
 		NamingStrategy: schema.NamingStrategy{
 			SingularTable: true, // 禁止表名复数
 		},
-		Logger: NewGormLogger(), // db日志
+		Logger: NewGormLogger(cfg), // db日志
 	})
 	if err != nil {
 		return nil, fmt.Errorf("connect main database: %w", err)
@@ -101,9 +110,9 @@ func openDatabase(ctx context.Context, dbConnector gorm.Dialector, cfg config.Da
 		return nil, err
 	}
 
-	sqlDB.SetMaxOpenConns(cfg.MaxOpenConns)
-	sqlDB.SetMaxIdleConns(cfg.MaxIdleConns)
-	sqlDB.SetConnMaxLifetime(cfg.ConnMaxLifetime)
+	sqlDB.SetMaxOpenConns(cfg.Database.MaxOpenConns)
+	sqlDB.SetMaxIdleConns(cfg.Database.MaxIdleConns)
+	sqlDB.SetConnMaxLifetime(cfg.Database.ConnMaxLifetime)
 	if err := sqlDB.PingContext(ctx); err != nil {
 		return nil, errors.Join(fmt.Errorf("ping main database: %w", err), sqlDB.Close())
 	}

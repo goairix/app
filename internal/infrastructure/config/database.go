@@ -17,6 +17,7 @@ type DatabaseConfig struct {
 	Username        string        `mapstructure:"username"`
 	Password        string        `mapstructure:"password"`
 	Database        string        `mapstructure:"database"`
+	TracerEnable    bool          `mapstructure:"tracer_enable"`     // 启用数据库操作的链路追踪。
 	MaxOpenConns    int           `mapstructure:"max_open_conns"`    // 最大打开连接数，0 表示无限制。
 	MaxIdleConns    int           `mapstructure:"max_idle_conns"`    // 最大空闲连接数，0 表示归还时关闭。
 	ConnMaxLifetime time.Duration `mapstructure:"conn_max_lifetime"` // 单个连接的最长使用时间，0 表示不设上限。

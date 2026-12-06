@@ -7,10 +7,14 @@ import (
 	"time"
 
 	"github.com/pkg/errors"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	gormLogger "gorm.io/gorm/logger"
 
+	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
 )
 
@@ -21,22 +25,26 @@ type GormLogger struct {
 	SlowThreshold time.Duration
 	LogLevel      gormLogger.LogLevel
 	_zapLogger    *zap.Logger
+	tracer        trace.Tracer
 }
 
-func NewGormLogger() gormLogger.Interface {
-	return &GormLogger{
+// NewGormLogger uses the startup configuration to enable SQL operation spans.
+func NewGormLogger(cfg *config.Config) gormLogger.Interface {
+	l := &GormLogger{
 		SlowThreshold: defaultSlowThresholdTime,
 		LogLevel:      gormLogger.Warn,
 		_zapLogger:    logger.WithOptions(zap.WithCaller(true)),
 	}
+	if cfg.Database.TracerEnable && cfg.Monitor.IsEnabled() {
+		l.tracer = otel.Tracer("gorm")
+	}
+	return l
 }
 
 func (l *GormLogger) LogMode(level gormLogger.LogLevel) gormLogger.Interface {
-	return &GormLogger{
-		SlowThreshold: defaultSlowThresholdTime,
-		LogLevel:      level,
-		_zapLogger:    logger.WithOptions(zap.WithCaller(true)),
-	}
+	clone := *l
+	clone.LogLevel = level
+	return &clone
 }
 
 func (l *GormLogger) Info(ctx context.Context, msg string, data ...any) {
@@ -94,6 +102,15 @@ func (l *GormLogger) Error(ctx context.Context, msg string, data ...any) {
 }
 
 func (l *GormLogger) Trace(ctx context.Context, begin time.Time, fc func() (string, int64), err error) {
+	if l.tracer != nil {
+		// GORM provides the operation start time. SQL text and driver errors can contain credentials.
+		var span trace.Span
+		ctx, span = l.tracer.Start(ctx, "gorm.sql", trace.WithTimestamp(begin), trace.WithSpanKind(trace.SpanKindClient))
+		if err != nil && !errors.Is(err, gormLogger.ErrRecordNotFound) {
+			span.SetStatus(codes.Error, "")
+		}
+		span.End()
+	}
 	if l.LogLevel <= gormLogger.Silent {
 		return
 	}
@@ -122,7 +139,9 @@ func (l *GormLogger) Trace(ctx context.Context, begin time.Time, fc func() (stri
 		zap.Int64("rows", rows),
 		zap.String("duration", fmt.Sprintf("%dms", duration)),
 	}
-	if level == zap.ErrorLevel {
+	if l.tracer != nil {
+		sql = "gorm.sql"
+	} else if level == zap.ErrorLevel {
 		fields = append(fields, zap.Error(err))
 	}
 	fields = append(fields, logger.TraceFields(ctx)...)
