@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/goairix/rpc"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -65,6 +66,16 @@ func newGRPCClients(
 			err = errors.Join(err, clients.Close())
 		}
 	}()
+	fixedOptions := []grpc.DialOption{
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithNoProxy(),
+	}
+	discoveryOptions := []rpc.ServiceDiscoveryOption{rpc.WithServiceDiscoveryLB(rpc.RoundRobin)}
+	if cfg.Monitor.IsEnabled() {
+		tracing := grpc.WithStatsHandler(otelgrpc.NewClientHandler())
+		fixedOptions = append(fixedOptions, tracing)
+		discoveryOptions = append(discoveryOptions, rpc.WithServiceDiscoveryGrpcDialOption(tracing))
+	}
 	var discovery rpc.ServiceDiscovery
 	for _, name := range names {
 		if clients.Conn(name) != nil {
@@ -82,20 +93,13 @@ func newGRPCClients(
 				Scheme: "passthrough",
 				Path:   "/" + target.Address,
 			}
-			conn, err = grpc.NewClient(
-				endpoint.String(),
-				grpc.WithTransportCredentials(insecure.NewCredentials()),
-				grpc.WithNoProxy(),
-			)
+			conn, err = grpc.NewClient(endpoint.String(), fixedOptions...)
 		case "discovery":
 			if discovery == nil {
 				discovery, clients.backend, err = openDiscovery(cfg)
 			}
 			if err == nil {
-				conn, err = discovery.ServiceConn(
-					target.ServiceName,
-					rpc.WithServiceDiscoveryLB(rpc.RoundRobin),
-				)
+				conn, err = discovery.ServiceConn(target.ServiceName, discoveryOptions...)
 			}
 		}
 		if err != nil {

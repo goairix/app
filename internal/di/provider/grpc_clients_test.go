@@ -1,14 +1,24 @@
 package provider
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"testing"
+	"time"
 
 	"github.com/goairix/rpc"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"google.golang.org/grpc/resolver"
 	"google.golang.org/grpc/resolver/manual"
 
 	"github.com/goairix/app/internal/infrastructure/config"
@@ -92,6 +102,68 @@ func TestOutboundDiscoveryOwnership(t *testing.T) {
 				[]string{<-closed, <-closed},
 			)
 			require.Equal(t, "backend", <-closed)
+		})
+	}
+}
+
+func TestOutboundTracePropagation(t *testing.T) {
+	prev := otel.GetTextMapPropagator()
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	defer otel.SetTextMapPropagator(prev)
+
+	received := make(chan trace.SpanContext, 1)
+	capture := func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (any, error) {
+		received <- trace.SpanContextFromContext(ctx)
+		return handle(ctx, req)
+	}
+	server := grpc.NewServer(grpc.StatsHandler(otelgrpc.NewServerHandler()), grpc.UnaryInterceptor(capture))
+	healthpb.RegisterHealthServer(server, health.NewServer())
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer server.Stop()
+	go func() { _ = server.Serve(listener) }()
+
+	cfg := &config.Config{}
+	cfg.Etcd.GRPC.Addr = "unused:2379"
+	cfg.GRPCClient.Targets = map[string]config.GRPCTarget{
+		"fixed":     {Mode: "fixed", Address: listener.Addr().String()},
+		"discovery": {Mode: "discovery", ServiceName: "test.Health"},
+	}
+	//nolint:unparam // A manual resolver has no backend to close.
+	discover := func(*config.Config) (rpc.ServiceDiscovery, io.Closer, error) {
+		builder := manual.NewBuilderWithScheme("test")
+		addresses := []resolver.Address{
+			{Addr: listener.Addr().String()},
+		}
+		builder.InitialState(resolver.State{Addresses: addresses})
+		return rpc.NewServiceDiscovery(builder), nil, nil
+	}
+	upstream := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID:    trace.TraceID{1},
+		SpanID:     trace.SpanID{2},
+		TraceFlags: trace.FlagsSampled,
+	})
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("monitor=%t", enabled), func(t *testing.T) {
+			cfg.Monitor.Enabled = &enabled
+			modes := []string{"fixed", "discovery"}
+			clients, err := newGRPCClients(cfg, modes, discover)
+			require.NoError(t, err)
+			defer func() { require.NoError(t, clients.Close()) }()
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			ctx = trace.ContextWithSpanContext(ctx, upstream)
+			for _, mode := range modes {
+				client := healthpb.NewHealthClient(clients.Conn(mode))
+				_, err := client.Check(ctx, &healthpb.HealthCheckRequest{}, grpc.WaitForReady(true))
+				require.NoError(t, err, mode)
+				downstream := <-received
+				require.Equal(t, enabled, downstream.TraceID() == upstream.TraceID(), mode)
+				if enabled {
+					require.True(t, downstream.IsSampled(), mode)
+				}
+			}
 		})
 	}
 }

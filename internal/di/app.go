@@ -59,6 +59,11 @@ type lifetime struct {
 
 // InitApp 加载启动配置，由 Wire 装配业务模块并创建已启用的服务。
 func InitApp(ctx context.Context) (*App, error) {
+	return InitAppWithTargets(ctx, nil)
+}
+
+// InitAppWithTargets opens the named downstreams required by this application's business modules.
+func InitAppWithTargets(ctx context.Context, targets []string) (*App, error) {
 	owner := &lifetime{}
 	return owner.build(ctx, func() (*App, error) {
 		var err error
@@ -66,7 +71,7 @@ func InitApp(ctx context.Context) (*App, error) {
 		if err != nil {
 			return nil, err
 		}
-		return initApp(ctx, owner.configResult.Config, nil, owner)
+		return initApp(ctx, owner.configResult.Config, targets, owner)
 	})
 }
 

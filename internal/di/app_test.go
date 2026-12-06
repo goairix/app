@@ -149,6 +149,33 @@ func TestInitAppConfigLifetime(t *testing.T) {
 	}
 }
 
+func TestInitAppSelectsOnlyRequiredDownstreams(t *testing.T) {
+	t.Chdir(t.TempDir())
+	previous := config.Current()
+	t.Cleanup(func() { config.Publish(previous) })
+	const settings = `app: {name: target-test}
+monitor: {enabled: false}
+grpc_client:
+  targets:
+    idle: {mode: fixed, address: invalid}
+    required: {mode: fixed, address: '127.0.0.1:9000'}
+`
+	require.NoError(t, os.Mkdir("configs", 0700))
+	require.NoError(t, os.WriteFile("configs/config.yaml", []byte(settings), 0600))
+
+	app, err := InitApp(t.Context())
+	require.NoError(t, err)
+	require.Nil(t, app.GRPCClients)
+	require.NoError(t, app.CloseResources(t.Context()))
+
+	app, err = InitAppWithTargets(t.Context(), []string{"required"})
+	require.NoError(t, err)
+	defer func() { require.NoError(t, app.CloseResources(t.Context())) }()
+	require.NotNil(t, app.GRPCClients)
+	require.NotNil(t, app.GRPCClients.Conn("required"))
+	require.Nil(t, app.GRPCClients.Conn("idle"))
+}
+
 func TestStartupRollbackPreservesCause(t *testing.T) {
 	for _, kind := range []string{"error", "panic", "success"} {
 		t.Run(kind, func(t *testing.T) {
