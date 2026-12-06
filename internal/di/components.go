@@ -57,6 +57,9 @@ func resolveComponents(cfg *config.Config, targets []string) (requirements, erro
 	check(grpc, req.database, "grpc.file", "database.enabled")
 	check(grpc, req.storage, "grpc.file", "storage.enabled")
 	check(ws, req.database, "websocket.auth", "database.enabled")
+	if driver := cfg.Server.Event.Driver; events && driver != "" && driver != "mq" {
+		conflicts = append(conflicts, fmt.Errorf("unsupported server.event.driver %q", driver))
+	}
 	check(events, req.queue, "event.file_uploaded", "message_queue.enabled")
 	check(redisMultipart, redisAllowed, "storage.local.multipart_storage=redis", "redis.enabled")
 	check(
