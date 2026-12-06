@@ -107,16 +107,13 @@ func TestOutboundDiscoveryOwnership(t *testing.T) {
 }
 
 func TestOutboundTracePropagation(t *testing.T) {
-	prev := otel.GetTextMapPropagator()
-	otel.SetTextMapPropagator(propagation.TraceContext{})
-	defer otel.SetTextMapPropagator(prev)
-
 	received := make(chan trace.SpanContext, 1)
 	capture := func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handle grpc.UnaryHandler) (any, error) {
 		received <- trace.SpanContextFromContext(ctx)
 		return handle(ctx, req)
 	}
-	server := grpc.NewServer(grpc.StatsHandler(otelgrpc.NewServerHandler()), grpc.UnaryInterceptor(capture))
+	handler := otelgrpc.NewServerHandler(otelgrpc.WithPropagators(propagation.TraceContext{}))
+	server := grpc.NewServer(grpc.StatsHandler(handler), grpc.UnaryInterceptor(capture))
 	healthpb.RegisterHealthServer(server, health.NewServer())
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -138,14 +135,22 @@ func TestOutboundTracePropagation(t *testing.T) {
 		builder.InitialState(resolver.State{Addresses: addresses})
 		return rpc.NewServiceDiscovery(builder), nil, nil
 	}
+	state, err := trace.ParseTraceState("test=state")
+	require.NoError(t, err)
 	upstream := trace.NewSpanContext(trace.SpanContextConfig{
 		TraceID:    trace.TraceID{1},
 		SpanID:     trace.SpanID{2},
 		TraceFlags: trace.FlagsSampled,
+		TraceState: state,
 	})
 	for _, enabled := range []bool{false, true} {
 		t.Run(fmt.Sprintf("monitor=%t", enabled), func(t *testing.T) {
 			cfg.Monitor.Enabled = &enabled
+			if enabled {
+				previous := otel.GetTextMapPropagator()
+				otel.SetTextMapPropagator(propagation.TraceContext{})
+				t.Cleanup(func() { otel.SetTextMapPropagator(previous) })
+			}
 			modes := []string{"fixed", "discovery"}
 			clients, err := newGRPCClients(cfg, modes, discover)
 			require.NoError(t, err)
@@ -159,7 +164,8 @@ func TestOutboundTracePropagation(t *testing.T) {
 				_, err := client.Check(ctx, &healthpb.HealthCheckRequest{}, grpc.WaitForReady(true))
 				require.NoError(t, err, mode)
 				downstream := <-received
-				require.Equal(t, enabled, downstream.TraceID() == upstream.TraceID(), mode)
+				require.Equal(t, upstream.TraceID(), downstream.TraceID(), mode)
+				require.Equal(t, state.String(), downstream.TraceState().String(), mode)
 				if enabled {
 					require.True(t, downstream.IsSampled(), mode)
 				}

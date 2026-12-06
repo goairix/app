@@ -12,11 +12,13 @@ import (
 	"github.com/goairix/rpc/metadata"
 	"github.com/goairix/rpc/metrics"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
-	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/metric/noop"
+	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc"
 
 	"github.com/goairix/app/internal/infrastructure/config"
 	telemetryMetrics "github.com/goairix/app/internal/infrastructure/pkg/telemetry/metrics"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 	"github.com/goairix/app/internal/infrastructure/server"
 	services "github.com/goairix/app/internal/interfaces/grpc"
 )
@@ -58,20 +60,30 @@ func (s *Server) Addr() string {
 
 func (s *Server) Start() error {
 	rpcLogger.Init(s.config.App.Environment == config.Prod)
-	var opts []rpc.ServerOption
+	tracingOptions := []otelgrpc.Option{
+		otelgrpc.WithTracerProvider(trace.PropagationProvider()),
+		otelgrpc.WithMeterProvider(noop.NewMeterProvider()),
+		otelgrpc.WithPropagators(propagation.NewCompositeTextMapPropagator(
+			propagation.TraceContext{},
+			propagation.Baggage{},
+		)),
+	}
 	if s.config.Monitor.IsEnabled() {
 		if err := metrics.SetMeter(telemetryMetrics.Meter(), s.config.App.Name); err != nil {
 			return fmt.Errorf("set gRPC meter: %w", err)
 		}
-		handler := otelgrpc.NewServerHandler(otelgrpc.WithTracerProvider(otel.GetTracerProvider()))
-		opts = append(opts, rpc.WithServerGrpcServerOption(grpc.StatsHandler(handler)))
+		tracingOptions = nil // Use the providers installed at startup.
 	}
 	l, err := server.ListenTCP(s.Addr())
 	if err != nil {
 		return err
 	}
 	s.bound = l.Addr().String()
-	s.transport = rpc.NewLocalServer(&rpcConfig.ServerConfig{ServiceAddr: s.bound}, opts...)
+	handler := otelgrpc.NewServerHandler(tracingOptions...)
+	s.transport = rpc.NewLocalServer(
+		&rpcConfig.ServerConfig{ServiceAddr: s.bound},
+		rpc.WithServerGrpcServerOption(grpc.StatsHandler(handler)),
+	)
 	s.services, err = s.handlers.Bind(s.transport)
 	if err != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

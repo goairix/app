@@ -31,7 +31,14 @@ func (o *requestOption) newRequest(method, target string, body io.Reader) (*http
 		req.Header.Set(k, v)
 	}
 	if o.tracerTransmit {
-		otel.GetTextMapPropagator().Inject(ctx, propagation.HeaderCarrier(req.Header))
+		carrier := propagation.HeaderCarrier(req.Header)
+		propagator := otel.GetTextMapPropagator()
+		if len(propagator.Fields()) == 0 {
+			propagation.TraceContext{}.Inject(ctx, carrier)
+			propagation.Baggage{}.Inject(ctx, carrier)
+		} else {
+			propagator.Inject(ctx, carrier)
+		}
 		sc := oteltrace.SpanContextFromContext(ctx)
 		if sc.IsValid() {
 			req.Header.Set(o.traceIdKey, sc.TraceID().String())

@@ -9,10 +9,13 @@ import (
 
 	"github.com/goairix/rpc"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"go.opentelemetry.io/otel/metric/noop"
+	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
 	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
 
 // GRPCClients owns the selected connections and their shared resolver backend.
@@ -66,15 +69,26 @@ func newGRPCClients(
 			err = errors.Join(err, clients.Close())
 		}
 	}()
+	tracingOptions := []otelgrpc.Option{
+		otelgrpc.WithTracerProvider(trace.PropagationProvider()),
+		otelgrpc.WithMeterProvider(noop.NewMeterProvider()),
+		otelgrpc.WithPropagators(propagation.NewCompositeTextMapPropagator(
+			propagation.TraceContext{},
+			propagation.Baggage{},
+		)),
+	}
+	if cfg.Monitor.IsEnabled() {
+		tracingOptions = nil // Use the providers installed at startup.
+	}
+	tracing := grpc.WithStatsHandler(otelgrpc.NewClientHandler(tracingOptions...))
 	fixedOptions := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithNoProxy(),
+		tracing,
 	}
-	discoveryOptions := []rpc.ServiceDiscoveryOption{rpc.WithServiceDiscoveryLB(rpc.RoundRobin)}
-	if cfg.Monitor.IsEnabled() {
-		tracing := grpc.WithStatsHandler(otelgrpc.NewClientHandler())
-		fixedOptions = append(fixedOptions, tracing)
-		discoveryOptions = append(discoveryOptions, rpc.WithServiceDiscoveryGrpcDialOption(tracing))
+	discoveryOptions := []rpc.ServiceDiscoveryOption{
+		rpc.WithServiceDiscoveryLB(rpc.RoundRobin),
+		rpc.WithServiceDiscoveryGrpcDialOption(tracing),
 	}
 	var discovery rpc.ServiceDiscovery
 	for _, name := range names {

@@ -14,12 +14,13 @@ import (
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/goairix/app/internal/infrastructure/config"
 	httpInterfaces "github.com/goairix/app/internal/interfaces/http"
 )
 
-func TestDisabledMonitorServesHTTPWithoutTracing(t *testing.T) {
+func TestDisabledMonitorServesHTTPWithLocalTraceID(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	prev := otel.GetTracerProvider()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
@@ -43,6 +44,8 @@ func TestDisabledMonitorServesHTTPWithoutTracing(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.JSONEq(t, `{"status":"ok"}`, string(body))
+	_, err = trace.TraceIDFromHex(resp.Header.Get("X-Trace-Id"))
+	require.NoError(t, err)
 	require.Empty(t, recorder.Ended())
 }
 

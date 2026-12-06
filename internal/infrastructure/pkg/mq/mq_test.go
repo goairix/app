@@ -81,9 +81,10 @@ func testRoundTrip(t *testing.T, cfg *config.Config) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if client.publisher != mqv2.Publisher(client.backend) || client.subscriber != mqv2.Subscriber(client.backend) {
-		t.Fatal("monitor disabled but MQ installed a publisher or subscriber wrapper")
-	}
+	upstream := trace.NewSpanContext(trace.SpanContextConfig{
+		TraceID: trace.TraceID{1},
+		SpanID:  trace.SpanID{2},
+	})
 	sub := mqv2.Subscription{
 		Topic: fmt.Sprintf("test.event.%d", time.Now().UnixNano()),
 		Name:  QueuePrefix,
@@ -94,7 +95,10 @@ func testRoundTrip(t *testing.T, cfg *config.Config) {
 	received := make(chan mqv2.Message, 1)
 	done := make(chan error, 1)
 	go func() {
-		done <- client.Run(ctx, sub, func(_ context.Context, msg mqv2.Message) error {
+		done <- client.Run(ctx, sub, func(handlerCtx context.Context, msg mqv2.Message) error {
+			if got := trace.SpanContextFromContext(handlerCtx); got.TraceID() != upstream.TraceID() {
+				t.Errorf("consumer trace ID = %s, want %s", got.TraceID(), upstream.TraceID())
+			}
 			received <- msg
 			return nil
 		})
@@ -103,7 +107,7 @@ func testRoundTrip(t *testing.T, cfg *config.Config) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Publish(ctx, msg); err != nil {
+	if err := client.Publish(trace.ContextWithSpanContext(ctx, upstream), msg); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -185,6 +189,36 @@ func TestClientPropagatesTraceContext(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("trace consumer did not stop")
 	}
+}
+
+func TestDisabledMonitorStartsTraceForHeaderlessDelivery(t *testing.T) {
+	cfg := &config.Config{
+		Monitor: config.Monitor{Enabled: new(false)},
+		MessageQueue: config.MessageQueue{
+			Enabled: true,
+			Driver:  "memory",
+		},
+	}
+	client, err := Init(t.Context(), cfg)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, client.Close(t.Context())) }()
+
+	sub := mqv2.Subscription{Topic: "external.event", Name: QueuePrefix}
+	msg, err := mqv2.NewMessage(sub.Topic, []byte("untraced"))
+	require.NoError(t, err)
+	// Simulate an external publisher that sends no W3C headers.
+	require.NoError(t, client.backend.Publish(t.Context(), msg))
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	var span trace.Span
+	err = client.Run(ctx, sub, func(ctx context.Context, _ mqv2.Message) error {
+		span = trace.SpanFromContext(ctx)
+		cancel()
+		return nil
+	})
+	require.ErrorIs(t, err, context.Canceled)
+	require.True(t, span.SpanContext().IsValid())
+	require.False(t, span.IsRecording())
 }
 
 func TestCancelRabbitStartupClosesHandshake(t *testing.T) {

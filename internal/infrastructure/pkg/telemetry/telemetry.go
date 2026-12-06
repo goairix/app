@@ -23,6 +23,7 @@ type Monitor = observability.Runtime
 func InitMonitor(ctx context.Context, cfg *config.Config) (*Monitor, error) {
 	m := cfg.Monitor
 	if !m.IsEnabled() {
+		trace.SetTracer(trace.PropagationProvider().Tracer(cfg.App.Name))
 		return nil, nil
 	}
 	service := observability.Service{

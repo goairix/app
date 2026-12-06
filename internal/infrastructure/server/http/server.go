@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel"
 
 	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 	"github.com/goairix/app/internal/infrastructure/server"
 	httpInterfaces "github.com/goairix/app/internal/interfaces/http"
 	"github.com/goairix/app/internal/interfaces/http/middleware"
@@ -66,12 +67,15 @@ func (s *Server) Start() error {
 	validator.InitValidator()
 
 	engine := gin.New()
+	tp := trace.PropagationProvider()
+	if s.config.Monitor.IsEnabled() {
+		tp = otel.GetTracerProvider()
+	}
+	handler := middleware.TraceHandler(engine, tp, s.config.App.Name)
 	engine.Use(middleware.Recovery())
 	engine.Use(middleware.Logger())
 	engine.Use(middleware.CORS())
-	var handler http.Handler = engine
 	if s.config.Monitor.IsEnabled() {
-		handler = middleware.TraceHandler(engine, otel.GetTracerProvider(), s.config.App.Name)
 		engine.Use(middleware.Metrics())
 	}
 

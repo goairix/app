@@ -68,6 +68,7 @@ func Logger() gin.HandlerFunc {
 				" | " + c.Request.UserAgent() +
 				" | " + time.Since(start).String() +
 				" | " + statusColor + strconv.Itoa(statusCode) + resetColor +
+				" | trace_id=" + c.GetString(traceIdKey) +
 				" | " + c.Errors.String() +
 				"\n",
 		))
@@ -86,8 +87,9 @@ func CORS() gin.HandlerFunc {
 		c.Writer.Header().Set("Access-Control-Allow-Credentials", "true")
 		c.Writer.Header().Set(
 			"Access-Control-Allow-Headers",
-			"Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, origin, Cache-Control, X-Requested-With",
+			"Content-Type, Content-Length, Accept-Encoding, X-CSRF-Token, Authorization, accept, origin, Cache-Control, X-Requested-With, Traceparent, Tracestate, Baggage, X-Trace-Id, X-Span-Id",
 		)
+		c.Writer.Header().Set("Access-Control-Expose-Headers", "X-Trace-Id")
 		c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT, DELETE")
 
 		if c.Request.Method == "OPTIONS" {
