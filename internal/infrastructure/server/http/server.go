@@ -75,8 +75,9 @@ func (s *Server) Start() error {
 		engine.Use(middleware.Metrics())
 	}
 
-	if s.config.Storage.Driver == "local" && s.config.Storage.Local.StaticEnabled {
-		engine.Static("/uploads", "./uploads")
+	storage := &s.config.Storage
+	if storage.Driver == "local" && storage.Local.StaticEnabled && (storage.Enabled == nil || *storage.Enabled) {
+		engine.Static("/uploads", storage.Local.Root())
 	}
 
 	// 注册路由

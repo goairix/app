@@ -21,6 +21,14 @@ type local struct {
 	StaticEnabled    bool   `mapstructure:"static_enabled"`
 }
 
+// Root returns the local file root shared by storage and HTTP. Static serving defaults to uploads.
+func (l local) Root() string {
+	if l.StaticEnabled && l.RootPath == "" {
+		return "uploads"
+	}
+	return l.RootPath
+}
+
 type cloudStorage struct {
 	AccessKey            string `mapstructure:"access_key"`
 	AccessSecret         string `mapstructure:"access_secret"`

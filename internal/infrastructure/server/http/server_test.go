@@ -4,6 +4,9 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -41,4 +44,50 @@ func TestDisabledMonitorServesHTTPWithoutTracing(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	require.JSONEq(t, `{"status":"ok"}`, string(body))
 	require.Empty(t, recorder.Ended())
+}
+
+func TestLocalStaticRoot(t *testing.T) {
+	t.Chdir(t.TempDir())
+	require.NoError(t, os.Mkdir("uploads", 0o700))
+	require.NoError(t, os.WriteFile("uploads/test.txt", []byte("default"), 0o600))
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "test.txt"), []byte("custom"), 0o600))
+	require.NoError(t, os.WriteFile("private.txt", []byte("private"), 0o600))
+
+	for _, tc := range []struct {
+		name, root, want string
+		enabled          *bool
+	}{
+		{"custom", root, "custom", new(true)},
+		{"implicit switch", root, "custom", nil},
+		{"default root", "", "default", nil},
+		{"disabled", root, "", new(false)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{}
+			cfg.Server.HTTP.Host = "127.0.0.1"
+			cfg.Storage.Enabled = tc.enabled
+			cfg.Storage.Driver = "local"
+			cfg.Storage.Local.StaticEnabled = true
+			cfg.Storage.Local.RootPath = tc.root
+			s := NewServer(cfg, &httpInterfaces.HandlerRegistry{})
+			require.NoError(t, s.Start())
+			t.Cleanup(func() { require.NoError(t, s.Stop(context.Background())) })
+
+			get := func(name string) *httptest.ResponseRecorder {
+				w := httptest.NewRecorder()
+				r := httptest.NewRequest(http.MethodGet, "/uploads/"+name, nil)
+				s.Engine().ServeHTTP(w, r)
+				return w
+			}
+			require.Equal(t, http.StatusNotFound, get("private.txt").Code)
+			w := get("test.txt")
+			if tc.want == "" {
+				require.Equal(t, http.StatusNotFound, w.Code)
+				return
+			}
+			require.Equal(t, http.StatusOK, w.Code)
+			require.Equal(t, tc.want, w.Body.String())
+		})
+	}
 }

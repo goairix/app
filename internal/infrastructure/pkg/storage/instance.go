@@ -33,7 +33,7 @@ func Open(c *config.Config, main redis.Client) (*Storage, error) {
 		Driver:    c.Storage.Driver,
 		CdnDomain: c.Storage.CdnDomain,
 		Local: Local{
-			RootPath:         c.Storage.Local.RootPath,
+			RootPath:         c.Storage.Local.Root(),
 			MultipartStorage: localMultipartStorage,
 		},
 		Minio: CloudStorage{
