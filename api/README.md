@@ -26,7 +26,7 @@ func fileInfo(ctx context.Context, conn grpc.ClientConnInterface, id string) (*f
 }
 ```
 
-服务端使用同一包的 `RegisterFileServiceServer` 注册实现。元数据协议位于 `github.com/goairix/app/api/generated/go/proto/common/v1`。通信两端可以分别锁定兼容版本。
+服务端使用同一包的 `RegisterFileServiceServer` 注册实现。在同一个连接上，`FileService.Metadata` 和 `commonv1.NewMetadataServiceClient(conn).Metadata` 返回相同的文件服务元数据。公共客户端位于 `github.com/goairix/app/api/generated/go/proto/common/v1`，服务发现沿用 `file.FileService`。通信两端可以分别锁定兼容版本。
 
 ## 维护与发布
 

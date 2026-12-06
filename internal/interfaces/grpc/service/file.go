@@ -17,6 +17,7 @@ import (
 type FileService struct {
 	metadata.UnimplementedServiceRegister
 	v1.UnimplementedFileServiceServer
+	commonV1.UnimplementedMetadataServiceServer
 	fileApplicationService fileApplicationService.FileApplicationService
 }
 
