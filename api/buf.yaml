@@ -6,8 +6,6 @@ deps:
 breaking:
   use:
     - FILE
-  except:
-    - RPC_REQUEST_RESPONSE_UNIQUE
   ignore:
     - api/proto/common/v1alpha
 

@@ -5,7 +5,7 @@ package v1;
 import "proto/common/v1/code.proto";
 import "proto/common/v1/metadata.proto";
 
-option go_package = "github.com/goairix/app/api/proto/file/v1";
+option go_package = "github.com/goairix/app/api/generated/go/proto/file/v1";
 
 message FileInfoRequest {
   string id = 1;

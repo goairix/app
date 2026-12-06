@@ -8,6 +8,7 @@ run:wire
 
 test:
 	@echo "Running tests..."
+	@cd api && GOWORK=off go test -v ./...
 	@go test -v ./...
 
 lint:
@@ -30,7 +31,10 @@ install-hooks:
 init: install-hooks
 	@echo "Initializing..."
 	@go install github.com/pilu/fresh@latest
-	@go install github.com/bufbuild/buf/cmd/buf@latest
+	@go install github.com/bufbuild/buf/cmd/buf@v1.60.0
+	@go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.10
+	@go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
+	@go install golang.org/x/tools/cmd/goimports@v0.47.0
 	@if [ ! -f .env ]; then \
 		cp .env.example .env; \
 		echo "Created .env file from .env.example"; \
@@ -55,6 +59,7 @@ proto-gen:
 	@echo "Generating protobuf code..."
 	@cd api && buf generate
 	@find api/generated/go -name '*_grpc.pb.go' -exec gofmt -w -r 'interface{} -> any' {} +
+	@goimports -w api/generated/go
 
 # 检查protobuf代码规范
 proto-lint:
@@ -67,9 +72,13 @@ proto-format:
 	@cd api && buf format -w
 
 # 检查breaking changes
+PROTO_BASE_TAG ?= $(shell git tag --list 'api/v*' --sort=-version:refname | head -n 1)
 proto-breaking:
 	@echo "Checking for breaking changes..."
-	@cd api && buf breaking --against '.git#branch=main'
+	@test -n "$(PROTO_BASE_TAG)" || { echo "Fetch the app API tags or set PROTO_BASE_TAG"; exit 1; }
+	@set -e; baseline=$$(mktemp); trap 'rm -f "$$baseline"' EXIT; \
+		git archive --format=tar -o "$$baseline" "refs/tags/$(PROTO_BASE_TAG):api"; \
+		cd api && buf breaking --against "$$baseline#format=tar"
 
 # 清理生成的代码
 proto-clean:

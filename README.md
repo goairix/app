@@ -287,6 +287,8 @@ docker run -p 8080:8080 app-service
 
 ## 📝 开发指南
 
+app 的 gRPC 契约由独立 Go 模块 `github.com/goairix/app/api` 发布。其他服务可直接导入指定版本的生成包。使用示例、兼容性检查和标签规则见 [gRPC 契约说明](api/README.md)。
+
 ### 添加新功能
 
 1. **创建领域模型** (`internal/domain/`)

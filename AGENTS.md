@@ -118,7 +118,7 @@ return &App{
 
 - 应用启动和关闭流程在 `cmd/app/app.go`。新增需要释放的资源时，在 `internal/di/app.go` 核对初始化失败和正常关闭两条路径。
 - 依赖装配在 `internal/di/`。修改 Wire provider、构造函数签名或绑定后，运行 `make wire`，将生成的 `internal/di/wire_gen.go` 随源码一起提交。
-- Protobuf 定义在 `api/proto/`。修改协议后运行 `make proto-lint proto-gen`，同步更新 `api/generated/go/`。
+- app 对外的 gRPC 契约由 `github.com/goairix/app/api` 独立发布。只在 `api/proto/` 维护源文件，运行 `make proto-lint proto-gen` 更新 `api/generated/go/`，用 `make proto-breaking` 对照已发布的契约标签。服务端和调用方均依赖发布版本，标签格式为 `api/vX.Y.Z`。详见 [gRPC 契约说明](api/README.md)。
 - 跨仓库的微服务设计和实施文档放在同级工作区的 `../docs/superpowers/specs/` 和 `../docs/superpowers/plans/`。
 
 ## 配置与组件

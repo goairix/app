@@ -6,13 +6,13 @@ managed:
 
 plugins:
   # Go protobuf生成
-  - plugin: buf.build/protocolbuffers/go
+  - name: go
     out: generated/go
     opt:
       - paths=source_relative
-      
+
   # Go gRPC生成
-  - plugin: buf.build/grpc/go
+  - name: go-grpc
     out: generated/go
     opt:
       - paths=source_relative
