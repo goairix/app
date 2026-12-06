@@ -13,7 +13,37 @@
 | 领域层 | `internal/domain/` | 按业务域组织实体、值对象、领域服务、领域事件及仓储和端口接口。实体和值对象维护自身的不变量与状态转换。领域层禁止依赖应用层、接口层和基础设施层，领域接口中也禁止出现 Gin、Protobuf、GORM 或外部 SDK 类型。 |
 | 基础设施层 | `internal/infrastructure/` | 实现仓储和外部能力端口，封装数据库、缓存、消息、存储及第三方客户端，负责持久化实体与领域模型的转换。业务决策归所属领域。 |
 
-业务调用方向为 **接口层 → 应用层 → 领域层**。需要外部能力时，由使用方所在的内层定义或复用接口，基础设施层实现接口，`internal/di/` 负责将具体实现注入。以文件存储为例，领域端口 `FileStorage` 定义在 `internal/domain/file/port/storage.go`，适配器位于 `internal/infrastructure/adapter/file/storage_adapter.go`，两者在 `internal/di/provider/port.go` 装配。
+业务调用方向为 **接口层 → 应用层 → 领域层**。领域服务运行时可以调用数据库仓储或存储适配器，源码只依赖内层契约。基础设施层依赖这些契约和领域类型，`internal/di/` 在启动时注入具体实现。
+
+### 领域层放什么
+
+先按业务概念选定所属领域（如 `file`、`user`、`permission`），再在 `internal/domain/<领域>/` 下按需建立子包。
+
+| 子包 | 应放入的内容 | 项目示例 |
+| --- | --- | --- |
+| `model/` | 有业务身份和生命周期的实体、聚合根及其内部对象。创建条件和状态变更写在构造函数或模型方法中，由聚合根维护需要同时成立的规则。 | `MultipartUpload` 持有分片，通过 `AddPart`、`Complete`、`Abort` 表达上传进度和状态变化。 |
+| `valueobject/` | 由值决定含义的业务类型，以及构造、规范化、校验和比较等行为。 | `user/valueobject.Avatar` 表达头像取值和默认值。登录响应所需的公开 URL 由应用层通过适配器生成。 |
+| `service/` | 无法自然归属单个实体或值对象的业务规则，特别是需要查询仓储或协调多个领域对象的规则。领域服务契约和业务实现都放在这里。 | `FileDomainService.CheckFileNameAvailable` 调用仓储检查重名，并决定返回哪个领域错误。 |
+| `repository/` | 按领域语言定义读取、保存和查找聚合所需的接口，以及接口所需的查询条件。参数和结果使用领域类型。 | `FileRepository` 和 `FileQuery` 定义文件查询能力，`FindByID` 返回领域模型 `*model.File`。 |
+| `port/` | 领域规则需要、由外部提供的其他能力。方法名、参数和错误语义按业务需要设计。 | `FileStorage` 描述文件与分片操作，`FilePolicy` 提供上传类型及大小限制。 |
+| `event/`、`errors/` | 事件表示已经发生的业务事实，定义事件名和负载。错误表示调用方需要识别的业务失败，定义错误码和错误值。 | `file/event` 定义 `file.uploaded` 及其负载，`file/errors` 定义 `ErrFileNameExists`。事件的业务响应放在应用层，例如 `internal/application/file/event/handler/`。消息投递由基础设施处理，协议错误响应由接口层映射。 |
+
+`internal/domain/shared/` 只放跨领域且**业务含义相同**的概念，例如 `valueobject.BinaryStatus`、领域事件和错误的公共类型，以及共享的事务和事件发布端口。只在一个域内使用的规则留在所属域。仅名称相同不足以提取到 `shared`。
+
+### 契约在哪里定义、在哪里实现
+
+定义接口前先写清**哪个调用方需要哪些方法**。已有契约满足需求就直接复用。仓储接口描述聚合的存取，其他出站端口描述内层需要外部完成的动作。契约要说明调用方依赖的行为，例如记录不存在时返回什么、重复执行是否安全。SQL、Redis key、SDK 请求以及重试细节由实现维护。
+
+| 契约 | 定义位置 | 实现与装配 |
+| --- | --- | --- |
+| 领域仓储 | `internal/domain/<领域>/repository/` | `internal/infrastructure/persistence/repository/<领域>/` 实现读写和领域模型转换。GORM 表映射在 `internal/infrastructure/persistence/entity/`。例如 [FileRepository 契约](internal/domain/file/repository/file.go) 和[数据库实现](internal/infrastructure/persistence/repository/file/file.go)。 |
+| 领域外部能力 | `internal/domain/<领域>/port/` | `internal/infrastructure/adapter/<领域>/` 将 SDK、存储或配置转换为领域所需能力。例如 [FileStorage 契约](internal/domain/file/port/storage.go) 和[存储适配器](internal/infrastructure/adapter/file/storage_adapter.go)。 |
+| 跨域共享能力 | `internal/domain/shared/port/` | `internal/infrastructure/adapter/shared/` 实现共享端口。例如 `TransactionManager` 的调用方提供事务回调，适配器委托持久化层执行。`EventPublisher` 的适配器把领域事件交给基础设施事件总线。 |
+| 领域服务 | `internal/domain/<领域>/service/` | 在同包实现业务规则，构造函数接收仓储或端口。例如 [FileDomainService 及其实现](internal/domain/file/service/file.go)。追踪等装饰器可在外层实现同一契约，并把业务调用委托给领域服务。 |
+| 应用用例 | `internal/application/<模块>/service/` | 同包的应用服务实现用例编排，组织领域调用、事务及事件发布。`dto/command`、`dto/response` 属于应用模块。HTTP、gRPC 等入口将协议类型与用例输入输出相互转换。 |
+| 仅供某个用例或入口使用的能力 | 在实际消费它的应用包或接口层包定义最小接口 | 例如 [登录用例](internal/application/passport/service/passport.go) 定义 `AvatarURLResolver`，由[头像适配器](internal/infrastructure/adapter/user/avatar.go) 实现。WebSocket 入口定义 `TokenVerifier`，由认证应用服务实现。底层驱动之间的接口留在对应基础设施包。 |
+
+新增契约时沿一条真实调用链核对装配。例如文件存储由领域服务通过构造函数接收 `FileStorage`，[端口 provider](internal/di/provider/port.go) 用应用持有的存储实例构造适配器，[文件模块的 Wire 集合](internal/di/modules/file.go) 将它与仓储、领域服务和应用服务一起装配。其他业务模块沿用 `internal/di/modules/` 的组织方式。
 
 提交前检查本次变更的 import、构造函数参数和对外方法签名，确认没有反向依赖、绕过用例的调用或泄漏到内层的技术类型。遇到已有越层代码，新代码仍须遵守上述边界。
 
