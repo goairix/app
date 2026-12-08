@@ -14,8 +14,8 @@ require (
 	github.com/go-playground/universal-translator v0.18.1
 	github.com/go-playground/validator/v10 v10.30.1
 	github.com/goairix/app/api v0.1.0
-	github.com/goairix/config v0.1.0
-	github.com/goairix/config/source/etcd v0.1.0
+	github.com/goairix/config v0.2.0
+	github.com/goairix/config/source/etcd v0.2.0
 	github.com/goairix/fs v0.3.12
 	github.com/goairix/fs/driver/local/redis v0.1.0
 	github.com/goairix/gateway/sdk v0.3.0

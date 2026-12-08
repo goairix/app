@@ -27,7 +27,7 @@ func TestOptionalAppProcess(t *testing.T) {
 		Execute()
 		return
 	}
-	for _, scenario := range []string{"health", "missing SQL", "memory consumer", "HTTP without gateway"} {
+	for _, scenario := range []string{"health", "invalid health port", "missing SQL", "memory consumer", "HTTP without gateway"} {
 		t.Run(scenario, func(t *testing.T) {
 			probe := unusedEndpoints(t)
 			reservation, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -42,7 +42,8 @@ func TestOptionalAppProcess(t *testing.T) {
 				t,
 				os.WriteFile(filepath.Join(dir, "configs", "config.yaml"), []byte(settings), 0600),
 			)
-			env := processEnvironment(t, scenario, port)
+			statusPath := filepath.Join(dir, "receipt.json")
+			env := append(processEnvironment(t, scenario, port), "GOAIRIX_CONFIG_STATUS_FILE="+statusPath)
 			executable, err := os.Executable()
 			require.NoError(t, err)
 			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
@@ -71,6 +72,15 @@ func TestOptionalAppProcess(t *testing.T) {
 				return string(data)
 			}
 
+			if scenario == "invalid health port" {
+				<-done
+				require.Error(t, exitErr)
+				require.NoError(t, ctx.Err(), readOutput())
+				require.Contains(t, readOutput(), "Health 服务启动失败")
+				require.NoFileExists(t, statusPath)
+				return
+			}
+
 			if scenario == "missing SQL" {
 				<-done
 				require.Error(t, exitErr)
@@ -86,7 +96,7 @@ func TestOptionalAppProcess(t *testing.T) {
 
 			tick := time.NewTicker(20 * time.Millisecond)
 			defer tick.Stop()
-			for !appProcessReady(scenario, dir, address) {
+			for !appProcessReady(scenario, dir, address) || !fileExists(statusPath) {
 				select {
 				case <-done:
 					t.Fatalf("app exited before startup (%v)\n%s", exitErr, readOutput())
@@ -103,6 +113,11 @@ func TestOptionalAppProcess(t *testing.T) {
 			}
 		})
 	}
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 // unusedEndpoints counts every connection attempt to dependencies that should stay idle.
@@ -133,9 +148,12 @@ func unusedEndpoints(t *testing.T) *net.TCPAddr {
 
 func processEnvironment(t *testing.T, scenario, port string) []string {
 	t.Helper()
+	if scenario == "invalid health port" {
+		port = "65536"
+	}
 	env := []string{"APP_TEST_EXECUTE=1", "SERVER_HEALTH_PORT=" + port, "SERVER_HTTP_PORT=" + port}
 	switch scenario {
-	case "health":
+	case "health", "invalid health port":
 		env = append(env, "SERVER_HEALTH_ENABLED=true")
 	case "missing SQL":
 		env = append(env, "SERVER_HTTP_ENABLED=true")

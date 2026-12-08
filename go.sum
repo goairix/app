@@ -117,10 +117,10 @@ github.com/go-viper/mapstructure/v2 v2.5.0 h1:vM5IJoUAy3d7zRSVtIwQgBj7BiWtMPfmPE
 github.com/go-viper/mapstructure/v2 v2.5.0/go.mod h1:oJDH3BJKyqBA2TXFhDsKDGDTlndYOZ6rGS0BRZIxGhM=
 github.com/goairix/app/api v0.1.0 h1:ieWGLq1f42QqNa896Hl8Oxk4k6gRldXEEWJuh6WJ3+g=
 github.com/goairix/app/api v0.1.0/go.mod h1:tdACQmRxu2qtgS6KksfvM+cRJmfacUstKwTddY/m3Us=
-github.com/goairix/config v0.1.0 h1:GZ++Fqf3fuBIzNOBTvZgqId2xxcySIJ5c10ukEj7xms=
-github.com/goairix/config v0.1.0/go.mod h1:2r9TDEoeMJErCTJRgKGt3RuAdk6rX6L3u1lfxoSWSro=
-github.com/goairix/config/source/etcd v0.1.0 h1:QECVLa4HQzsQHThxH9X2FOHQRQNZV/bZin0Up0i5kU8=
-github.com/goairix/config/source/etcd v0.1.0/go.mod h1:y5pJVrFg8RgA+UjID5gGQQZfysveva8APrFIBgO/wW8=
+github.com/goairix/config v0.2.0 h1:IdbsXi9PcBr2P/tV6auZyQbroPMBzJaGMDutwHzlrVI=
+github.com/goairix/config v0.2.0/go.mod h1:2r9TDEoeMJErCTJRgKGt3RuAdk6rX6L3u1lfxoSWSro=
+github.com/goairix/config/source/etcd v0.2.0 h1:laB1lQzx817aaaCinRZetVOS5OXclqCLYLY1MbJv69I=
+github.com/goairix/config/source/etcd v0.2.0/go.mod h1:ZFIs8CVUJf6qzInn4SjGk58Cdpb94ubfdUIZT/CjQ3A=
 github.com/goairix/fs v0.3.12 h1:v6DtUmujmflwuXUuXjw/O5RM+dvh6TKmn0NTGIUjw7U=
 github.com/goairix/fs v0.3.12/go.mod h1:Ju8sAM/0gxKDd9lGimKBsffCqY3En+G2Uf+d9Uu+62I=
 github.com/goairix/fs/driver/local/redis v0.1.0 h1:xFM5v/V7OSgIWFQopABoH+vv/hlgpTXRGNz6nX6hbMU=

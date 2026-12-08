@@ -254,3 +254,32 @@ func TestWebSocketHandshakeWithoutSpeech(t *testing.T) {
 	require.Equal(t, http.StatusSwitchingProtocols, response.StatusCode)
 	require.NoError(t, conn.Close())
 }
+
+func TestConfigUpdateKeepsPendingResourceChangesAcrossSnapshots(t *testing.T) {
+	previous := config.Current()
+	t.Cleanup(func() { config.Publish(previous) })
+	startup := &config.Config{}
+	app := &App{Config: startup}
+	next := *startup
+	next.Security.JWT.Secret = "rotated"
+	next.ThirdParty.Wx.MiniProgram.AppId = "new-app"
+	next.ThirdParty.Wx.MiniProgram.Secret = "new-wx-secret"
+	next.Server.HTTP.Port = 1234
+	next.Redis.Cache.KeyPrefix = "new-prefix"
+	keys, err := app.applyConfig(&next)
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"server.http.port", "redis.cache.key_prefix"}, keys)
+	require.Equal(t, "rotated", config.Current().Security.JWT.Secret)
+	require.Equal(t, "new-app", config.Current().ThirdParty.Wx.MiniProgram.AppId)
+
+	reverted := next
+	reverted.Server.HTTP.Port = startup.Server.HTTP.Port
+	keys, err = app.applyConfig(&reverted)
+	require.NoError(t, err)
+	require.Equal(t, []string{"redis.cache.key_prefix"}, keys)
+	restored := reverted
+	restored.Redis.Cache.KeyPrefix = startup.Redis.Cache.KeyPrefix
+	keys, err = app.applyConfig(&restored)
+	require.NoError(t, err)
+	require.Empty(t, keys)
+}

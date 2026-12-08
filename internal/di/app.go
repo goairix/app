@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -208,7 +210,37 @@ func (app *App) StartConfigWatcher(ctx context.Context) error {
 	if app.lifetime == nil || app.configResult == nil {
 		return nil
 	}
-	return app.configResult.Watch(ctx, config.Publish)
+	return app.configResult.WatchApplied(ctx, app.applyConfig)
+}
+
+// applyConfig publishes the request-time snapshot and reports resources still using the startup snapshot.
+func (app *App) applyConfig(next *config.Config) ([]string, error) {
+	config.Publish(next)
+	var pending []string
+	pendingConfigFields(reflect.ValueOf(*app.Config), reflect.ValueOf(*next), "", &pending)
+	return pending, nil
+}
+
+func pendingConfigFields(startup, next reflect.Value, prefix string, pending *[]string) {
+	for i := range startup.NumField() {
+		old, updated := startup.Field(i), next.Field(i)
+		if reflect.DeepEqual(old.Interface(), updated.Interface()) {
+			continue
+		}
+		name, _, _ := strings.Cut(startup.Type().Field(i).Tag.Get("mapstructure"), ",")
+		path := prefix + name
+		switch path {
+		case "security.jwt.secret", "redis.main.key_prefix",
+			"third_party.wx.mini_program.app_id", "third_party.wx.mini_program.secret":
+			// Request-time consumers read these exclusively through config.Current().
+			continue
+		}
+		if old.Kind() == reflect.Struct {
+			pendingConfigFields(old, updated, path+".", pending)
+		} else {
+			*pending = append(*pending, path)
+		}
+	}
 }
 
 func (owner *lifetime) own(closeResource func() error) {

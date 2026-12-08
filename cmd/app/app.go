@@ -51,9 +51,6 @@ func run(ctx context.Context) (err error) {
 	if err != nil {
 		return err
 	}
-	if err := app.StartConfigWatcher(runCtx); err != nil {
-		return fmt.Errorf("配置热更新启动失败: %w", err)
-	}
 	for _, svc := range app.Servers() {
 		if err := context.Cause(runCtx); err != nil {
 			return err
@@ -92,6 +89,9 @@ func run(ctx context.Context) (err error) {
 			svc.Name()+" 服务已启动",
 			logger.AddField("addr", svc.Addr()),
 		)
+	}
+	if err := app.StartConfigWatcher(runCtx); err != nil {
+		return fmt.Errorf("配置热更新启动失败: %w", err)
 	}
 	<-runCtx.Done()
 	if ctx.Err() != nil {
