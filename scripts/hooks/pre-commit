@@ -1,80 +1,36 @@
-#!/bin/bash
-
-# 获取所有待提交的 .go 文件
-files=$(git diff --cached --name-only --diff-filter=ACM | grep '\.go$')
-
-PASS=true
-
-if [[ -n "$files" ]]; then
-    # 格式化代码并优化导入
-    echo "Running goimports..."
-    for file in $files; do
-        # 跳过 wire_gen.go 的 imports 检查与处理
-        if [[ "$(basename "$file")" == "wire_gen.go" ]]; then
-            echo "Skipping goimports/gofmt for $file"
-            git add "$file"
-            continue
-        fi
-
-        # 检查 goimports 是否安装
-        if ! command -v goimports &> /dev/null; then
-            echo "goimports not found, installing..."
-            go install golang.org/x/tools/cmd/goimports@latest
-        fi
-
-        goimports -w -v "$file"
-        if [ $? -ne 0 ]; then
-            echo "goimports failed on file $file"
-            PASS=false
-            break
-        fi
-
-        # 格式化文件
-        gofmt -w "$file"
-        if [ $? != 0 ]; then
-            printf "gofmt error \n"
-            PASS=false
-        fi
-
-        git add "$file"
-    done
-
-    # 运行 go vet
-    echo "Running go vet..."
-    go vet ./...
-    if [ $? -ne 0 ]; then
-        echo "Go vet failed"
-        PASS=false
-        break
-    fi
-
-    # 检测隐患变量
-    # 需要安装：go install golang.org/x/tools/go/analysis/passes/shadow/cmd/shadow
-    # shellcheck disable=SC2046
-    echo "Running shadow..."
-    go vet -vettool=$(which shadow)
-    # shellcheck disable=SC2181
-    if [ $? != 0 ]; then
-        printf "shadow error \n"
-        PASS=false
-        break
-    fi
-
-    # 运行 golangci-lint
-    echo "Running golangci-lint..."
-    golangci-lint run --issues-exit-code=0  # 添加此参数使警告不会导致命令失败
-    if [ $? -ne 0 ]; then
-        echo "Golangci-lint encountered errors (warnings are allowed)"
-        PASS=false
-        break
-    fi
+#!/usr/bin/env bash
+set -euo pipefail
+root=$(git rev-parse --show-toplevel)
+cd "$root"
+go_changed=false
+# Format the staged blob so a partially staged file keeps its remaining edits.
+while IFS= read -r -d '' file; do
+ case "$file" in *.go) ;; *) continue ;; esac
+ go_changed=true
+ staged=$(mktemp); formatted=$(mktemp)
+ trap 'rm -f "$staged" "$formatted"' EXIT
+ git show ":$file" >"$staged"
+ # Wire and Buf own generated Go files, including their import grouping.
+ if [[ ${file##*/} == wire_gen.go ]] || grep -q '^// Code generated .* DO NOT EDIT\.$' "$staged"; then
+  rm -f "$staged" "$formatted"
+  continue
+ fi
+ if ! command -v goimports >/dev/null; then
+  go install golang.org/x/tools/cmd/goimports@v0.47.0
+ fi
+ goimports -srcdir "$root/$file" <"$staged" >"$formatted"
+ if ! cmp -s "$formatted" "$staged"; then
+  mode=$(git ls-files --stage -- "$file" | cut -d' ' -f1)
+  blob=$(git hash-object -w "$formatted")
+  git update-index --cacheinfo "$mode" "$blob" "$file"
+  if cmp -s "$file" "$staged"; then cat "$formatted" >"$file"; fi
+ fi
+ rm -f "$staged" "$formatted"
+done < <(git diff --cached --name-only --diff-filter=ACM -z)
+if "$go_changed"; then
+ go vet ./...
+ shadow=$(command -v "shadow$(go env GOEXE)") || { echo "shadow is required; install it and check PATH" >&2; exit 1; }
+ case "$OSTYPE" in msys*|cygwin*) shadow=$(cygpath -am "$shadow") ;; esac
+ go vet -vettool="$shadow"
+ golangci-lint run --issues-exit-code=0 ./...
 fi
-
-if ! $PASS; then
-    printf "\033[31m pre-commit checks failed \033[0m\n"
-    exit 1
-else
-    printf "\033[32m pre-commit checks passed \033[0m\n"
-fi
-
-exit 0

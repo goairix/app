@@ -1,1 +1,4 @@
 *.go text eol=lf
+*.sh text eol=lf
+scripts/hooks/* text eol=lf
+scripts/*.cmd text eol=crlf

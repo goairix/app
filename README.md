@@ -260,6 +260,20 @@ make test  # 运行测试
 ```
 
 ### Git Hooks
+Windows 安装 Git for Windows 后，可以在 PowerShell 或 CMD 中从项目根目录运行：
+
+```powershell
+.\scripts\install-hooks.cmd
+```
+
+每个新克隆的工作副本安装一次。随后从 PowerShell、CMD 或 IDE 执行 `git commit` 时，Git for Windows 会调用自带的 Bash 运行钩子。首次提交 Go 文件前，安装项目使用的检查工具，并确保 Go 的工具安装目录（默认 `%USERPROFILE%\go\bin`）已加入 `PATH`。
+
+```powershell
+go install golang.org/x/tools/cmd/goimports@v0.47.0
+go install golang.org/x/tools/go/analysis/passes/shadow/cmd/shadow@v0.47.0
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.11.3
+```
+
 项目包含预配置的 Git hooks：
 - `pre-commit`: 提交前代码检查
 - `commit-msg`: 提交信息格式检查
