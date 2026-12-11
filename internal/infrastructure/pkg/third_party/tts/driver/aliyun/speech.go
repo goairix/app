@@ -8,10 +8,12 @@ import (
 	"os"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	nls "github.com/aliyun/alibabacloud-nls-go-sdk"
 	"github.com/bytedance/sonic"
+	"github.com/gorilla/websocket"
 	"github.com/pkg/errors"
 
 	"github.com/goairix/app/internal/infrastructure/pkg/helper"
@@ -170,12 +172,9 @@ func (s *Speech) ConvertSpeechToText(ctx context.Context, reader io.Reader) (*dr
 				finalResult = result
 			case taskErr, ok := <-errChan:
 				if !ok {
-					if finalResult != nil {
-						resultChan <- finalResult
-					} else {
-						locErrChan <- errors.New("语音识别错误通道已关闭")
-					}
-					return
+					// 通道关闭时可能仍有未消费的最终识别结果在 textChan 中，继续排空 textChan。
+					errChan = nil
+					continue
 				}
 				locErrChan <- taskErr
 				return
@@ -194,8 +193,8 @@ func (s *Speech) ConvertSpeechToText(ctx context.Context, reader io.Reader) (*dr
 		}
 	}
 
-	// 停止识别并通知服务端返回最终结果
-	if err = s.StopStreamRecognition(ctx); err != nil {
+	// 发送 StopRecognition 并等待服务端回传 RecognitionCompleted 后再由 defer 关闭连接，避免丢失最终识别结果。
+	if err = s.finishRecognition(ctx); err != nil {
 		return nil, err
 	}
 
@@ -270,23 +269,64 @@ func (s *Speech) StartStreamRecognition(
 	param.EnablePunctuationPrediction = config.EnablePunctuationPrediction
 	param.EnableInverseTextNormalization = config.EnableITN
 
-	// 绑定建连阶段上下文取消，防止 SDK 同步建连无视 ctx 挂起。
-	stopDial := context.AfterFunc(ctx, recognition.Shutdown)
-	_, err = recognition.Start(param, nil)
-	if !stopDial() && err == nil {
-		recognition.Shutdown()
+	// 在独立协程中执行同步建连，避免与 SDK 的 nls.conn 发生无锁竞态，同时允许调用方及时响应 ctx 取消。
+	started := make(chan error, 1)
+	go func() {
+		_, startErr := recognition.Start(param, nil)
+		started <- startErr
+	}()
+
+	select {
+	case err = <-started:
+		if err != nil {
+			recognition.Shutdown()
+			s.closeChannels()
+			return nil, nil, err
+		}
+	case <-ctx.Done():
+		go func() {
+			<-started
+			recognition.Shutdown()
+		}()
 		s.closeChannels()
 		return nil, nil, ctx.Err()
-	}
-	if err != nil {
-		recognition.Shutdown()
-		s.closeChannels()
-		return nil, nil, err
 	}
 
 	s.active.Store(&recognitionStream{recognition: recognition})
 
 	return resultCh, errorCh, nil
+}
+
+// finishRecognition 向服务端发送 StopRecognition 并等待 RecognitionCompleted 信号（不提前关闭连接）。
+func (s *Speech) finishRecognition(ctx context.Context) error {
+	s.writeMu.Lock()
+	stream := s.active.Load()
+	if stream == nil {
+		s.writeMu.Unlock()
+		return errors.New("语音识别未启动")
+	}
+	stopCh, err := stream.Stop()
+	s.writeMu.Unlock()
+	if err != nil {
+		return err
+	}
+	if stopCh == nil {
+		return nil
+	}
+	select {
+	case <-stopCh:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func isTerminalConnError(err error) bool {
+	return errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, io.EOF) ||
+		errors.Is(err, websocket.ErrCloseSent)
 }
 
 // SendAudioStream 发送音频流数据
@@ -310,8 +350,8 @@ func (s *Speech) SendAudioStream(ctx context.Context, data []byte) error {
 			return nil
 		}
 
-		// 如果是连接关闭错误，不再重试
-		if errors.Is(err, net.ErrClosed) {
+		// 如果是终态连接错误，不再重试
+		if isTerminalConnError(err) {
 			break
 		}
 

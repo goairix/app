@@ -3,8 +3,12 @@ package speech
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"sync"
+	"syscall"
+
+	"github.com/gorilla/websocket"
 
 	"github.com/goairix/app/internal/infrastructure/pkg/third_party/tts/driver"
 	"github.com/goairix/app/internal/infrastructure/pkg/websocket/message"
@@ -63,9 +67,17 @@ func (m *Manager) SendAudioData(ctx context.Context, id string, data []byte) err
 		return errors.New("语音识别会话不存在")
 	}
 	err := s.converter.SendAudioStream(ctx, data)
-	if errors.Is(err, net.ErrClosed) {
+	if isFatalAudioConnError(err) {
 		// 上游连接已意外断开且 SDK 可能不会回调 onClose，主动取消避免僵尸会话与协程泄漏。
 		s.cancel()
 	}
 	return err
+}
+
+func isFatalAudioConnError(err error) bool {
+	return errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, syscall.ECONNRESET) ||
+		errors.Is(err, io.EOF) ||
+		errors.Is(err, websocket.ErrCloseSent)
 }

@@ -140,14 +140,17 @@ func (m *Manager) listen(ctx context.Context, id string, results <-chan *driver.
 				return
 			}
 		case err, ok := <-failures:
-			if ok {
-				if sendErr := m.send(
-					id,
-					message.TypeError,
-					fmt.Sprintf("语音识别错误: %s", err),
-				); sendErr != nil {
-					logger.Error(ctx, "发送错误消息失败", logger.ErrorField(sendErr))
-				}
+			if !ok {
+				// 错误通道先关闭时继续排空 results 中可能已缓冲的最终识别结果。
+				failures = nil
+				continue
+			}
+			if sendErr := m.send(
+				id,
+				message.TypeError,
+				fmt.Sprintf("语音识别错误: %s", err),
+			); sendErr != nil {
+				logger.Error(ctx, "发送错误消息失败", logger.ErrorField(sendErr))
 			}
 			return
 		}

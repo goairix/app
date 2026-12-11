@@ -1,12 +1,21 @@
 package aliyun
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/require"
 )
 
 // stalledRecognition emulates the SDK's synchronous writes. Closing its underlying
@@ -81,4 +90,76 @@ func TestStopInterruptsStalledProviderWrite(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestConvertSpeechToTextReceivesFinalResult(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		up := websocket.Upgrader{}
+		conn, err := up.Upgrade(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+
+		var startMsg struct {
+			Header struct {
+				Name   string `json:"name"`
+				TaskID string `json:"task_id"`
+			} `json:"header"`
+		}
+		if err = conn.ReadJSON(&startMsg); err != nil {
+			t.Error(err)
+			return
+		}
+		if err = conn.WriteMessage(
+			websocket.TextMessage,
+			[]byte(`{"header":{"namespace":"SpeechRecognizer","name":"RecognitionStarted","status":20000000,"task_id":"`+startMsg.Header.TaskID+`"}}`),
+		); err != nil {
+			t.Error(err)
+			return
+		}
+
+		for {
+			typ, data, readErr := conn.ReadMessage()
+			if readErr != nil {
+				return
+			}
+			if typ == websocket.TextMessage && strings.Contains(string(data), "StopRecognition") {
+				_ = conn.WriteMessage(
+					websocket.TextMessage,
+					[]byte(`{"header":{"namespace":"SpeechRecognizer","name":"RecognitionCompleted","status":20000000,"task_id":"`+startMsg.Header.TaskID+`"},"payload":{"result":"你好世界"}}`),
+				)
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+
+	s := &Speech{
+		url:             "ws" + strings.TrimPrefix(srv.URL, "http"),
+		format:          "pcm",
+		appKey:          "test-app",
+		connectionToken: "test-token",
+	}
+
+	got, err := s.ConvertSpeechToText(t.Context(), bytes.NewReader(bytes.Repeat([]byte{1, 2}, 100)))
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	require.Equal(t, "你好世界", got.Content)
+	require.True(t, got.IsEnd)
+}
+
+func TestIsTerminalConnError(t *testing.T) {
+	for _, err := range []error{
+		net.ErrClosed,
+		syscall.EPIPE,
+		syscall.ECONNRESET,
+		io.EOF,
+		websocket.ErrCloseSent,
+	} {
+		require.True(t, isTerminalConnError(err))
+	}
+	require.False(t, isTerminalConnError(errors.New("temporary write error")))
 }
