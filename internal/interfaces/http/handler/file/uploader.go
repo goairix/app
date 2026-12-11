@@ -39,15 +39,22 @@ const (
 )
 
 // uploadForm limits the stream before parsing any fields, including for chunked uploads.
-func uploadForm(ctx *gin.Context, spanCtx context.Context, fileLimit int64) *multipart.FileHeader {
+// Callers must invoke the returned cleanup function so temporary files created by
+// ParseMultipartForm are removed even when tracing middleware clones *http.Request.
+func uploadForm(ctx *gin.Context, spanCtx context.Context, fileLimit int64) (*multipart.FileHeader, func()) {
 	r := ctx.Request
 	limit := fileLimit + formOverhead
 	tooLarge := func() {
 		ctx.JSON(http.StatusRequestEntityTooLarge, api.Fail(spanCtx, "上传请求过大", api.CodeFail))
 	}
+	cleanup := func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}
 	if r.ContentLength > limit {
 		tooLarge()
-		return nil
+		return nil, func() {}
 	}
 	r.Body = http.MaxBytesReader(ctx.Writer, r.Body, limit)
 	err := r.ParseMultipartForm(1 << 20)
@@ -57,19 +64,22 @@ func uploadForm(ctx *gin.Context, spanCtx context.Context, fileLimit int64) *mul
 	}
 	var sizeErr *http.MaxBytesError
 	if errors.As(err, &sizeErr) || errors.Is(err, multipart.ErrMessageTooLarge) {
+		cleanup()
 		tooLarge()
-		return nil
+		return nil, func() {}
 	}
 	if err != nil || r.MultipartForm == nil || len(r.MultipartForm.File["file"]) == 0 {
+		cleanup()
 		ctx.JSON(http.StatusOK, api.Fail(spanCtx, "文件上传失败", api.CodeFail))
-		return nil
+		return nil, func() {}
 	}
 	header := r.MultipartForm.File["file"][0]
 	if header.Size > fileLimit {
+		cleanup()
 		tooLarge()
-		return nil
+		return nil, func() {}
 	}
-	return header
+	return header, cleanup
 }
 
 // UploadFile 上传文件
@@ -85,7 +95,8 @@ func (c *UploaderHandler) UploadFile(ctx *gin.Context) {
 		policy.Document.AllowCapacitySize,
 		policy.Compressed.AllowCapacitySize,
 	)
-	header := uploadForm(ctx, spanCtx, maxSize.ToInt())
+	header, cleanup := uploadForm(ctx, spanCtx, maxSize.ToInt())
+	defer cleanup()
 	if header == nil {
 		return
 	}
@@ -124,7 +135,8 @@ func (c *UploaderHandler) UploadPart(ctx *gin.Context) {
 	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), c.baseTraceSpanName+".UploadPart")
 	defer span.End()
 
-	header := uploadForm(ctx, spanCtx, maxPartBytes)
+	header, cleanup := uploadForm(ctx, spanCtx, maxPartBytes)
+	defer cleanup()
 	if header == nil {
 		return
 	}

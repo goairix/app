@@ -2,10 +2,13 @@ package file
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -60,4 +63,40 @@ func TestPartBodyLimitOnChunkedForm(t *testing.T) {
 	rec := httptest.NewRecorder()
 	engine.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+}
+
+func TestUploadPartCleansTempFileEvenWhenRequestCloned(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TMPDIR", tmpDir)
+
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	part, err := w.CreateFormFile("file", "chunk.bin")
+	require.NoError(t, err)
+	// Exceed ParseMultipartForm's 1 MiB memory threshold so net/http spills to disk.
+	_, err = part.Write(bytes.Repeat([]byte("a"), 2<<20))
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+
+	engine := gin.New()
+	engine.Use(func(c *gin.Context) {
+		// Mirror TraceHandler / otelhttp shallow-cloning *http.Request via WithContext.
+		type ctxKey struct{}
+		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), ctxKey{}, "traced"))
+		c.Next()
+	})
+	engine.POST("/", NewUploaderHandler(nil).UploadPart)
+
+	req := httptest.NewRequest(http.MethodPost, "/", &body)
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, req)
+
+	// UploadPart fails due to missing upload_id/path/part_number, but temp file must still be cleaned up.
+	matches, err := filepath.Glob(filepath.Join(tmpDir, "multipart-*"))
+	require.NoError(t, err)
+	require.Empty(t, matches)
+	entries, err := os.ReadDir(tmpDir)
+	require.NoError(t, err)
+	require.Empty(t, entries)
 }

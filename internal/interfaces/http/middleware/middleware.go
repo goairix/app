@@ -2,7 +2,9 @@ package middleware
 
 import (
 	"context"
+	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -22,6 +24,7 @@ func Logger() gin.HandlerFunc {
 
 		c.Next()
 
+		end := time.Now()
 		// 记录请求日志
 		statusCode := c.Writer.Status()
 
@@ -41,37 +44,66 @@ func Logger() gin.HandlerFunc {
 		// 方法颜色
 		var methodColor string
 		switch method {
-		case "GET":
+		case http.MethodGet:
 			methodColor = "\033[97;44m" // 蓝色
-		case "POST":
+		case http.MethodPost:
 			methodColor = "\033[97;42m" // 绿色
-		case "PUT":
+		case http.MethodPut:
 			methodColor = "\033[97;43m" // 黄色
-		case "DELETE":
+		case http.MethodDelete:
 			methodColor = "\033[97;41m" // 红色
-		case "PATCH":
+		case http.MethodPatch:
 			methodColor = "\033[97;45m" // 紫色
-		case "HEAD":
+		case http.MethodHead:
 			methodColor = "\033[97;46m" // 青色
 		default:
 			methodColor = "\033[97;44m" // 蓝色
 		}
 
 		// 重置颜色
-		resetColor := "\033[0m"
+		const resetColor = "\033[0m"
 
-		_, _ = gin.DefaultWriter.Write([]byte(
-			"[GIN] " + time.Now().Format("2006/01/02 - 15:04:05") +
-				" | " + methodColor + method + resetColor +
-				" | " + path +
-				" | " + c.ClientIP() +
-				" | " + c.Request.UserAgent() +
-				" | " + time.Since(start).String() +
-				" | " + statusColor + strconv.Itoa(statusCode) + resetColor +
-				" | trace_id=" + c.GetString(traceIdKey) +
-				" | " + c.Errors.String() +
-				"\n",
-		))
+		var sb strings.Builder
+		sb.Grow(256)
+		sb.WriteString("[GIN] ")
+		sb.WriteString(end.Format("2006/01/02 - 15:04:05"))
+		sb.WriteString(" | ")
+		sb.WriteString(methodColor)
+		sb.WriteString(method)
+		sb.WriteString(resetColor)
+		sb.WriteString(" | ")
+		sb.WriteString(path)
+		sb.WriteString(" | ")
+		sb.WriteString(c.ClientIP())
+		sb.WriteString(" | ")
+		sb.WriteString(c.Request.UserAgent())
+		sb.WriteString(" | ")
+		sb.WriteString(end.Sub(start).String())
+		sb.WriteString(" | ")
+		sb.WriteString(statusColor)
+		sb.WriteString(strconv.Itoa(statusCode))
+		sb.WriteString(resetColor)
+		sb.WriteString(" | trace_id=")
+		sb.WriteString(c.GetString(traceIdKey))
+		sb.WriteString(" | ")
+		sb.WriteString(c.Errors.String())
+		sb.WriteByte('\n')
+
+		_, _ = gin.DefaultWriter.Write([]byte(sb.String()))
+	}
+}
+
+// BodyLimit 限制普通接口请求体最大字节数，防止恶意超大 JSON 请求导致内存暴涨。
+func BodyLimit(maxBytes int64) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if maxBytes > 0 && c.Request != nil && c.Request.Body != nil {
+			if c.Request.ContentLength > maxBytes {
+				c.AbortWithStatus(http.StatusRequestEntityTooLarge)
+				return
+			}
+			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)
+		}
+		c.Next()
 	}
 }
 
@@ -92,8 +124,8 @@ func CORS() gin.HandlerFunc {
 		c.Writer.Header().Set("Access-Control-Expose-Headers", "X-Trace-Id")
 		c.Writer.Header().Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET, PUT, DELETE")
 
-		if c.Request.Method == "OPTIONS" {
-			c.AbortWithStatus(204)
+		if c.Request.Method == http.MethodOptions {
+			c.AbortWithStatus(http.StatusNoContent)
 			return
 		}
 
@@ -124,6 +156,24 @@ func initHTTPMetrics() {
 	httpRequestsInflight = u
 }
 
+// normalizeHTTPMethod 将非标准 HTTP Method 归一化为 "_OTHER"，避免高基数指标内存泄漏。
+func normalizeHTTPMethod(method string) string {
+	switch method {
+	case http.MethodGet,
+		http.MethodHead,
+		http.MethodPost,
+		http.MethodPut,
+		http.MethodPatch,
+		http.MethodDelete,
+		http.MethodConnect,
+		http.MethodOptions,
+		http.MethodTrace:
+		return method
+	default:
+		return "_OTHER"
+	}
+}
+
 // Metrics 指标中间件
 func Metrics() gin.HandlerFunc {
 	httpMetricsOnce.Do(initHTTPMetrics)
@@ -133,14 +183,13 @@ func Metrics() gin.HandlerFunc {
 		}
 
 		route := c.FullPath()
-		method := c.Request.Method
+		method := normalizeHTTPMethod(c.Request.Method)
 
 		ctx := context.Background()
 
-		attrs := []attribute.KeyValue{
-			attribute.String("http.request.method", method),
-			attribute.String("http.route", route),
-		}
+		attrs := make([]attribute.KeyValue, 2, 3)
+		attrs[0] = attribute.String("http.request.method", method)
+		attrs[1] = attribute.String("http.route", route)
 
 		inflightAttrs := metric.WithAttributes(attrs...)
 		httpRequestsInflight.Add(ctx, 1, inflightAttrs)

@@ -72,6 +72,8 @@ func NewServer(cfg *config.Config, ws *webSocket.WebSocket, tokens cache.Cache) 
 	s.wsServer = &http.Server{
 		Handler:           mux,
 		ReadHeaderTimeout: 3 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       60 * time.Second,
 		BaseContext:       func(net.Listener) context.Context { return ctx },
 	}
 	return s
@@ -110,7 +112,7 @@ func (s *Server) Stop(ctx context.Context) error {
 	done := s.hub.Stop()
 	s.cancel()
 	if err := s.wsServer.Shutdown(ctx); err != nil {
-		return err
+		return errors.Join(err, s.wsServer.Close())
 	}
 	// Shutdown can finish before Serve has registered its listener.
 	if s.serveDone != nil {

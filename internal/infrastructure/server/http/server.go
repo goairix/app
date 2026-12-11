@@ -92,12 +92,13 @@ func (s *Server) Start() error {
 		return err
 	}
 
-	// 创建http服务器
+	// 创建http服务器；IdleTimeout 回收空闲 Keep-Alive 连接，避免连接与协程长期滞留。
 	s.engine = engine
 	s.httpServer = &http.Server{
 		Addr:              listener.Addr().String(),
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       90 * time.Second,
 	}
 
 	s.serving = server.Serve(listener, s.httpServer.Serve)

@@ -36,7 +36,7 @@ type InitMultipartUploadReq struct {
 // CompleteMultipartUploadReq 完成分片上传请求
 type CompleteMultipartUploadReq struct {
 	UploadID string `json:"upload_id" binding:"required" msg:"缺少上传ID"`
-	Parts    []Part `json:"parts" binding:"required" msg:"缺少分片信息"`
+	Parts    []Part `json:"parts" binding:"required,max=10000" msg:"缺少分片信息"`
 }
 
 // MultipartUploadStatusReq 查询分片上传状态请求体
