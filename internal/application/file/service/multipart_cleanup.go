@@ -11,11 +11,11 @@ import (
 // The keyset cursor advances even on failure so one damaged upload cannot starve the next page.
 func (svc *uploaderApplicationService) CleanupExpiredMultipartUploads(ctx context.Context) error {
 	const pageSize = 100
-	now := time.Now()
 	var after string
 	var firstErr error
 	var failures int
 	for {
+		now := time.Now()
 		ids, err := svc.uploaderRepository.CleanupCandidates(ctx, now, after, pageSize)
 		if err != nil {
 			return errors.Join(firstErr, err)

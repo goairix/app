@@ -1,8 +1,6 @@
 package valueobject
 
 import (
-	"regexp"
-
 	"github.com/goairix/app/internal/domain/shared/errors"
 )
 
@@ -28,9 +26,13 @@ func (u Username) Validate() error {
 	if len(u.value) < 5 || len(u.value) > 50 {
 		return errors.ErrSharedUsernameLengthMismatch
 	}
-	matched, _ := regexp.MatchString(`^[a-zA-Z0-9_]+$`, u.value)
-	if !matched {
-		return errors.ErrSharedUsernameInvalid
+	for i := 0; i < len(u.value); i++ {
+		c := u.value[i]
+		isLetter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		isDigit := c >= '0' && c <= '9'
+		if !isLetter && !isDigit && c != '_' {
+			return errors.ErrSharedUsernameInvalid
+		}
 	}
 	return nil
 }

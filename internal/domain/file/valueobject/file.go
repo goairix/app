@@ -69,12 +69,15 @@ func (f FileName) NameIndex() string {
 		},
 	}
 	list := pinyin.Pinyin(string(f), args)
-	if len(list) > 0 {
-		var p string
-		for _, name := range list {
-			p += name[0]
-		}
-		return p
+	if len(list) == 0 {
+		return ""
 	}
-	return ""
+	var sb strings.Builder
+	sb.Grow(len(list))
+	for _, name := range list {
+		if len(name) > 0 {
+			sb.WriteString(name[0])
+		}
+	}
+	return sb.String()
 }

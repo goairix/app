@@ -3,6 +3,7 @@ package storage
 import (
 	"errors"
 
+	"github.com/goairix/fs"
 	"github.com/goairix/fs/driver/local"
 	multipartredis "github.com/goairix/fs/driver/local/redis"
 
@@ -96,9 +97,14 @@ func Open(c *config.Config, main redis.Client) (*Storage, error) {
 	if err != nil {
 		return nil, err
 	}
+	var cdnOpts []fs.Option
+	if cfg.CdnDomain != "" {
+		cdnOpts = []fs.Option{fs.WithCdnDomain(cfg.CdnDomain)}
+	}
 	s := &Storage{
 		driver:    driver,
 		cdnDomain: cfg.CdnDomain,
+		cdnOpts:   cdnOpts,
 	}
 	return s, nil
 }

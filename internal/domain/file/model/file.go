@@ -61,37 +61,24 @@ func (f *File) Validate() error {
 // DetermineMediaType 根据扩展名和MIME类型确定媒体类型
 func DetermineMediaType(ext, mimeType string) valueobject.MediaType {
 	ext = strings.ToLower(strings.TrimLeft(ext, "."))
-	// 图片类型
-	imageExts := map[string]bool{"jpg": true, "jpeg": true, "png": true, "gif": true, "webp": true}
-	if imageExts[strings.ToLower(ext)] || strings.HasPrefix(mimeType, "image/") {
+	switch ext {
+	case "jpg", "jpeg", "png", "gif", "webp":
 		return valueobject.MediaTypeImage
-	}
-
-	// 视频类型
-	videoExts := map[string]bool{"mp4": true, "avi": true, "mov": true, "wmv": true, "flv": true}
-	if videoExts[strings.ToLower(ext)] || strings.HasPrefix(mimeType, "video/") {
+	case "mp4", "avi", "mov", "wmv", "flv":
 		return valueobject.MediaTypeVideo
-	}
-
-	// 音频类型
-	audioExts := map[string]bool{"mp3": true, "wav": true, "ogg": true, "m4a": true}
-	if audioExts[strings.ToLower(ext)] || strings.HasPrefix(mimeType, "audio/") {
+	case "mp3", "wav", "ogg", "m4a":
 		return valueobject.MediaTypeAudio
+	case "zip", "rar", "tar", "tgz", "tar.gz", "tbz2", "tbz", "gz":
+		return valueobject.MediaTypeCompressed
 	}
 
-	// 压缩包类型
-	compressedExts := map[string]bool{
-		"zip":    true,
-		"rar":    true,
-		"tar":    true,
-		"tgz":    true,
-		"tar.gz": true,
-		"tbz2":   true,
-		"tbz":    true,
-		"gz":     true,
-	}
-	if compressedExts[strings.ToLower(ext)] {
-		return valueobject.MediaTypeCompressed
+	switch {
+	case strings.HasPrefix(mimeType, "image/"):
+		return valueobject.MediaTypeImage
+	case strings.HasPrefix(mimeType, "video/"):
+		return valueobject.MediaTypeVideo
+	case strings.HasPrefix(mimeType, "audio/"):
+		return valueobject.MediaTypeAudio
 	}
 
 	// 默认为文档类型

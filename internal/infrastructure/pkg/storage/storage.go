@@ -18,6 +18,7 @@ import (
 type Storage struct {
 	driver    fs.FileSystem
 	cdnDomain string
+	cdnOpts   []fs.Option
 }
 
 func (storage *Storage) FileSystem() fs.FileSystem {
@@ -28,13 +29,18 @@ func (storage *Storage) CdnDomain() string {
 	return storage.cdnDomain
 }
 
-func (storage *Storage) SignFullUrl(ctx context.Context, path string) string {
-	var opts []fs.Option
-	if storage.cdnDomain != "" {
-		opts = append(opts, fs.WithCdnDomain(storage.cdnDomain))
+func (storage *Storage) urlOpts() []fs.Option {
+	if len(storage.cdnOpts) > 0 {
+		return storage.cdnOpts
 	}
+	if storage.cdnDomain != "" {
+		return []fs.Option{fs.WithCdnDomain(storage.cdnDomain)}
+	}
+	return nil
+}
 
-	fullUrl, err := storage.driver.SignFullUrl(ctx, path, opts...)
+func (storage *Storage) SignFullUrl(ctx context.Context, path string) string {
+	fullUrl, err := storage.driver.SignFullUrl(ctx, path, storage.urlOpts()...)
 	if err != nil {
 		return path
 	}
@@ -42,12 +48,7 @@ func (storage *Storage) SignFullUrl(ctx context.Context, path string) string {
 }
 
 func (storage *Storage) FullUrl(ctx context.Context, path string) string {
-	var opts []fs.Option
-	if storage.cdnDomain != "" {
-		opts = append(opts, fs.WithCdnDomain(storage.cdnDomain))
-	}
-
-	fullUrl, err := storage.driver.FullUrl(ctx, path, opts...)
+	fullUrl, err := storage.driver.FullUrl(ctx, path, storage.urlOpts()...)
 	if err != nil {
 		return path
 	}

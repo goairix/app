@@ -45,18 +45,18 @@ func (svc *permissionDomainService) CreateAdmin(
 	if err != nil {
 		return nil, err
 	}
-	passwordVO, err := sharedVO.NewPassword(password)
+	telephoneVO, err := sharedVO.NewTelephone(telephone)
 	if err != nil {
 		return nil, err
 	}
 
-	if ok, err := svc.adminRepository.ExistsByUsername(spanCtx, usernameVO); err != nil {
-		return nil, err
+	if ok, existsErr := svc.adminRepository.ExistsByUsername(spanCtx, usernameVO); existsErr != nil {
+		return nil, existsErr
 	} else if ok {
 		return nil, sharedErrors.ErrSharedUsernameAlreadyExists
 	}
 
-	telephoneVO, err := sharedVO.NewTelephone(telephone)
+	passwordVO, err := sharedVO.NewPassword(password)
 	if err != nil {
 		return nil, err
 	}

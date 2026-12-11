@@ -114,9 +114,6 @@ func (svc *userDomainService) Create(
 	if err != nil {
 		return nil, err
 	}
-	if err = user.Validate(); err != nil {
-		return nil, err
-	}
 
 	return user, nil
 }

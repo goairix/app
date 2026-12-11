@@ -44,10 +44,9 @@ func (e *DomainError) Is(target error) bool {
 	return e.Code == t.Code
 }
 
-// Wrap 包装一个错误（会修改原始错误）
+// Wrap 包装一个错误并返回新实例，避免修改包级共享错误单例引起并发竞态或内存滞留。
 func (e *DomainError) Wrap(err error) error {
-	e.Err = err
-	return e
+	return e.WrapNew(err)
 }
 
 // WrapNew 包装一个新的错误（不修改原始错误）

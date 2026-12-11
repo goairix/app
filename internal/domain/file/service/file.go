@@ -67,6 +67,12 @@ func (svc *fileDomainService) Info(ctx context.Context, id uuid.UUID) (*model.Fi
 	return file, nil
 }
 
+const (
+	defaultFileListPage     = 1
+	defaultFileListPageSize = 20
+	maxFileListPageSize     = 200
+)
+
 func (svc *fileDomainService) List(
 	ctx context.Context,
 	mediaType valueobject.MediaType,
@@ -76,6 +82,15 @@ func (svc *fileDomainService) List(
 	page int,
 	pageSize int,
 ) ([]model.File, int64, error) {
+	if page <= 0 {
+		page = defaultFileListPage
+	}
+	if pageSize <= 0 {
+		pageSize = defaultFileListPageSize
+	} else if pageSize > maxFileListPageSize {
+		pageSize = maxFileListPageSize
+	}
+
 	// 构建查询参数
 	query := repository.FileQuery{
 		MediaType: mediaType,

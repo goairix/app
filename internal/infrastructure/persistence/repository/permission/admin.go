@@ -21,7 +21,8 @@ type adminRepository struct {
 
 func NewAdminRepository(txManager transactions.TransactionManager) repository.AdminRepository {
 	return &adminRepository{
-		txManager: txManager,
+		baseTraceSpanName: "infrastructure.persistence.repository.permission.AdminRepository",
+		txManager:         txManager,
 	}
 }
 
@@ -29,7 +30,7 @@ func (repo *adminRepository) FindById(ctx context.Context, id uint64) (*model.Ad
 	spanCtx, span := trace.Tracer().Start(ctx, repo.baseTraceSpanName+".FindById")
 	defer span.End()
 
-	tx := repo.txManager.GetTx(spanCtx).Debug()
+	tx := repo.txManager.GetTx(spanCtx)
 
 	var info permission.Admin
 	if err := tx.Where("id = ?", id).First(&info).Error; err != nil {
@@ -45,7 +46,7 @@ func (repo *adminRepository) FindByUsername(ctx context.Context, username shared
 	spanCtx, span := trace.Tracer().Start(ctx, repo.baseTraceSpanName+".FindByUsername")
 	defer span.End()
 
-	tx := repo.txManager.GetTx(spanCtx).Debug()
+	tx := repo.txManager.GetTx(spanCtx)
 
 	var info permission.Admin
 	if err := tx.Where("username = ?", username.Value()).First(&info).Error; err != nil {
@@ -58,10 +59,10 @@ func (repo *adminRepository) FindByUsername(ctx context.Context, username shared
 }
 
 func (repo *adminRepository) ExistsByUsername(ctx context.Context, username sharedVO.Username) (bool, error) {
-	spanCtx, span := trace.Tracer().Start(ctx, repo.baseTraceSpanName+".FindByUsername")
+	spanCtx, span := trace.Tracer().Start(ctx, repo.baseTraceSpanName+".ExistsByUsername")
 	defer span.End()
 
-	tx := repo.txManager.GetTx(spanCtx).Debug()
+	tx := repo.txManager.GetTx(spanCtx)
 
 	var info permission.Admin
 	if err := tx.Where("username = ?", username.Value()).Select("id").First(&info).Error; err != nil {
@@ -113,7 +114,7 @@ func (repo *adminRepository) Save(ctx context.Context, admin *model.Admin) error
 func (repo *adminRepository) ChangePassword(ctx context.Context, id uint64, password sharedVO.Password) error {
 	spanCtx, span := trace.Tracer().Start(ctx, repo.baseTraceSpanName+".ChangePassword")
 	defer span.End()
-	tx := repo.txManager.GetTx(spanCtx).Model(&permission.Admin{}).Debug()
+	tx := repo.txManager.GetTx(spanCtx).Model(&permission.Admin{})
 	return tx.Where("id=?", id).Update("safe_password", password.Value()).Error
 }
 

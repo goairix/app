@@ -109,16 +109,10 @@ func (svc *uploaderDomainService) checkFileAllow(ext, mimeType string, size int6
 
 func (svc *uploaderDomainService) UploadFile(ctx context.Context, file *multipart.FileHeader) (*model.File, error) {
 	ext := strings.ToLower(filepath.Ext(file.Filename))
-	src, err := file.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = src.Close() }()
-
 	mimeType := svc.storage.TypeByExtension(file.Filename)
 
 	// 检查文件上传限制
-	if err = svc.checkFileAllow(ext, mimeType, file.Size); err != nil {
+	if err := svc.checkFileAllow(ext, mimeType, file.Size); err != nil {
 		return nil, err
 	}
 
@@ -131,14 +125,11 @@ func (svc *uploaderDomainService) UploadFile(ctx context.Context, file *multipar
 		return nil, errors.ErrFileNameExists
 	}
 
-	// 生成最终路径（相对路径）
-	filePath, _ := svc.generateFilePath(ext)
-
-	// 上传
-	if err = svc.storage.Upload(ctx, filePath, src, mimeType); err != nil {
+	// 生成最终路径（相对路径）并在上传前校验领域模型，避免非法文件上传后遗留孤儿对象。
+	filePath, err := svc.generateFilePath(ext)
+	if err != nil {
 		return nil, errors.ErrFileUploadFailed.Wrap(err)
 	}
-
 	f := model.NewFile(
 		file.Filename,
 		ext,
@@ -149,6 +140,18 @@ func (svc *uploaderDomainService) UploadFile(ctx context.Context, file *multipar
 	if err = f.Validate(); err != nil {
 		return nil, err
 	}
+
+	src, err := file.Open()
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = src.Close() }()
+
+	// 上传
+	if err = svc.storage.Upload(ctx, filePath, src, mimeType); err != nil {
+		return nil, errors.ErrFileUploadFailed.Wrap(err)
+	}
+
 	return f, nil
 }
 

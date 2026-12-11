@@ -39,7 +39,7 @@ func (repo *uploaderRepository) CreateMultipartUpload(ctx context.Context, mu *m
 	}
 
 	tx := repo.txManager.GetTx(ctx)
-	if err := tx.Debug().Create(&dataModel).Error; err != nil {
+	if err := tx.Create(&dataModel).Error; err != nil {
 		return err
 	}
 	mu.ID = dataModel.ID

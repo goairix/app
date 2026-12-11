@@ -41,7 +41,7 @@ func (repo *fileRepository) FindList(
 	tx := repo.txManager.GetTx(ctx)
 
 	// 构建查询条件
-	db := tx.Debug().Model(&file.File{})
+	db := tx.Model(&file.File{})
 
 	if query.MediaType > 0 {
 		db = db.Where("media_type=?", query.MediaType)
@@ -64,6 +64,9 @@ func (repo *fileRepository) FindList(
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
 	}
+	if total == 0 {
+		return []model.File{}, 0, nil
+	}
 
 	// 排序
 	if query.OrderBy != "" {
@@ -74,11 +77,22 @@ func (repo *fileRepository) FindList(
 		db = db.Order(query.OrderBy + " " + orderType)
 	}
 
-	// 分页
-	if query.Page > 0 && query.PageSize > 0 {
-		offset := (query.Page - 1) * query.PageSize
-		db = db.Offset(offset).Limit(query.PageSize)
+	// 分页（强制默认与最大页大小，避免无 LIMIT 全表加载）
+	page := query.Page
+	if page <= 0 {
+		page = 1
 	}
+	pageSize := query.PageSize
+	if pageSize <= 0 {
+		pageSize = 20
+	} else if pageSize > 200 {
+		pageSize = 200
+	}
+	offset := (page - 1) * pageSize
+	if int64(offset) >= total {
+		return []model.File{}, total, nil
+	}
+	db = db.Offset(offset).Limit(pageSize)
 
 	// 查询数据
 	var files []file.File
@@ -102,6 +116,9 @@ func (repo *fileRepository) FindByID(ctx context.Context, id uuid.UUID) (*model.
 }
 
 func (repo *fileRepository) FindListByIds(ctx context.Context, ids []uuid.UUID) ([]model.File, error) {
+	if len(ids) == 0 {
+		return []model.File{}, nil
+	}
 	tx := repo.txManager.GetTx(ctx)
 
 	var files []file.File
@@ -130,28 +147,20 @@ func (repo *fileRepository) Save(ctx context.Context, f *model.File) error {
 
 	tx := repo.txManager.GetTx(ctx)
 	if f.ID == uuid.Nil {
-		if err := tx.Debug().Create(&dataModel).Error; err != nil {
+		if err := tx.Create(&dataModel).Error; err != nil {
 			return err
 		}
 		f.ID = dataModel.ID
 		f.CreatedAt = dataModel.CreatedAt.Time
 	} else {
 		// 更新文件信息
-		return tx.Debug().Model(&file.File{}).Where("id = ?", f.ID).Updates(&dataModel).Error
+		return tx.Model(&file.File{}).Where("id = ?", f.ID).Updates(&dataModel).Error
 	}
 
 	return nil
 }
 
 func (repo *fileRepository) Delete(ctx context.Context, id uuid.UUID) error {
-	f, err := repo.FindByID(ctx, id)
-	if err != nil {
-		return err
-	}
-	if f == nil {
-		return nil
-	}
-
 	tx := repo.txManager.GetTx(ctx)
 
 	// 删除文件记录

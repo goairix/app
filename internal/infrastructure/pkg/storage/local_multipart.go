@@ -51,7 +51,15 @@ func (s *localUploads) CompleteMultipartUpload(
 	if err != nil {
 		return err
 	}
+	outClosed := false
+	defer func() {
+		if !outClosed {
+			_ = out.Close()
+			_ = s.removeStage(context.WithoutCancel(ctx), stage)
+		}
+	}()
 	err = copyLocalParts(ctx, out, m, parts)
+	outClosed = true
 	if err = errors.Join(err, out.Close()); err != nil {
 		return errors.Join(err, s.files.Remove(ctx, stage))
 	}
@@ -151,12 +159,31 @@ func (s *localUploads) UploadPart(
 	if err != nil {
 		return "", err
 	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	_, err = io.Copy(f, r)
+	fileClosed := false
+	defer func() {
+		if !fileClosed {
+			_ = f.Close()
+		}
+		_ = os.Remove(f.Name())
+	}()
+	_, err = io.Copy(f, &ctxReader{ctx: ctx, r: r})
+	fileClosed = true
 	if err = errors.Join(err, f.Close()); err != nil {
 		return "", err
 	}
 	return old, os.Rename(f.Name(), old)
+}
+
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+}
+
+func (c *ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	return c.r.Read(p)
 }
 
 // ListUploadedParts supports sparse and one-based part numbers when resuming an upload.
