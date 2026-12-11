@@ -13,6 +13,7 @@ import (
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/metrics"
+	"github.com/goairix/app/internal/interfaces/http/dto/response/api"
 )
 
 // Logger 日志中间件
@@ -98,7 +99,10 @@ func BodyLimit(maxBytes int64) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if maxBytes > 0 && c.Request != nil && c.Request.Body != nil {
 			if c.Request.ContentLength > maxBytes {
-				c.AbortWithStatus(http.StatusRequestEntityTooLarge)
+				c.AbortWithStatusJSON(
+					http.StatusRequestEntityTooLarge,
+					api.Fail(c.Request.Context(), "请求体过大", api.CodeFail),
+				)
 				return
 			}
 			c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxBytes)

@@ -29,7 +29,11 @@ func InvokeContext(ctx context.Context, tryFunc func() error, opts ...Option) er
 		if attempt+1 >= options.retryNum {
 			break
 		}
-		wait := options.waitTimeFunc(attempt)
+		if options.waitTimeFunc == nil {
+			continue
+		}
+		// 保持与 option.go 约定一致：传入 1-based 已重试次数（1, 2, ...）。
+		wait := options.waitTimeFunc(attempt + 1)
 		if wait <= 0 {
 			continue
 		}

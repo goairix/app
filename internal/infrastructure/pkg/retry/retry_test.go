@@ -43,4 +43,27 @@ func TestInvokeContextBackoffAndCancel(t *testing.T) {
 		)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
 	})
+
+	t.Run("passes 1-based retry count and tolerates nil waitTimeFunc", func(t *testing.T) {
+		var seen []int
+		err := InvokeContext(
+			t.Context(),
+			func() error { return errors.New("fail") },
+			WithRetryNum(3),
+			WithRetryWaitTimeFunc(func(n int) time.Duration {
+				seen = append(seen, n)
+				return time.Millisecond
+			}),
+		)
+		require.Error(t, err)
+		require.Equal(t, []int{1, 2}, seen)
+
+		err = InvokeContext(
+			t.Context(),
+			func() error { return errors.New("fail") },
+			WithRetryNum(2),
+			WithRetryWaitTimeFunc(nil),
+		)
+		require.Error(t, err)
+	})
 }

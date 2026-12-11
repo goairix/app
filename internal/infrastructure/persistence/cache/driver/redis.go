@@ -55,13 +55,13 @@ func (r *Redis) ScanDeleteByPrefix(ctx context.Context, prefix string) error {
 	pattern := r.key(prefix) + "*"
 	if cluster, ok := r.client.(*redis.ClusterClient); ok {
 		return cluster.ForEachMaster(ctx, func(masterCtx context.Context, master *redis.Client) error {
-			return scanUnlinkClient(masterCtx, master, pattern)
+			return scanUnlinkClient(masterCtx, master, pattern, true)
 		})
 	}
-	return scanUnlinkClient(ctx, r.client, pattern)
+	return scanUnlinkClient(ctx, r.client, pattern, false)
 }
 
-func scanUnlinkClient(ctx context.Context, client redis.Cmdable, pattern string) error {
+func scanUnlinkClient(ctx context.Context, client redis.Cmdable, pattern string, perKeyPipeline bool) error {
 	var cursor uint64
 	for {
 		keys, next, err := client.Scan(ctx, cursor, pattern, 100).Result()
@@ -69,7 +69,16 @@ func scanUnlinkClient(ctx context.Context, client redis.Cmdable, pattern string)
 			return err
 		}
 		if len(keys) > 0 {
-			if err := client.Unlink(ctx, keys...).Err(); err != nil {
+			if perKeyPipeline {
+				// Cluster 单个 master 仍管理多个 hash slot，多键 UNLINK 会触发 CROSSSLOT，改用单键 pipeline。
+				pipe := client.Pipeline()
+				for _, k := range keys {
+					pipe.Unlink(ctx, k)
+				}
+				if _, err = pipe.Exec(ctx); err != nil {
+					return err
+				}
+			} else if err = client.Unlink(ctx, keys...).Err(); err != nil {
 				return err
 			}
 		}

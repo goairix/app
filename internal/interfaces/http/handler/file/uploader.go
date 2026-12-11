@@ -116,8 +116,7 @@ func (c *UploaderHandler) InitMultipartUpload(ctx *gin.Context) {
 	defer span.End()
 
 	var req fileReq.InitMultipartUploadReq
-	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusOK, api.Fail(spanCtx, validator.TransError(err), api.CodeFail))
+	if !validator.BindJSON(ctx, spanCtx, &req) {
 		return
 	}
 
@@ -175,8 +174,7 @@ func (c *UploaderHandler) CompleteMultipartUpload(ctx *gin.Context) {
 	defer span.End()
 
 	var req fileReq.CompleteMultipartUploadReq
-	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusOK, api.Fail(spanCtx, validator.TransError(err), api.CodeFail))
+	if !validator.BindJSON(ctx, spanCtx, &req) {
 		return
 	}
 
@@ -199,8 +197,7 @@ func (c *UploaderHandler) MultipartUploadStatus(ctx *gin.Context) {
 	defer span.End()
 
 	var req fileReq.MultipartUploadStatusReq
-	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusOK, api.Fail(spanCtx, validator.TransError(err), api.CodeFail))
+	if !validator.BindJSON(ctx, spanCtx, &req) {
 		return
 	}
 

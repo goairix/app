@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -9,6 +8,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
+
+	"github.com/goairix/app/internal/interfaces/http/validator"
 )
 
 func TestNormalizeHTTPMethod(t *testing.T) {
@@ -34,9 +35,8 @@ func TestBodyLimit(t *testing.T) {
 	engine := gin.New()
 	engine.Use(BodyLimit(16))
 	engine.POST("/json", func(c *gin.Context) {
-		_, err := io.ReadAll(c.Request.Body)
-		if err != nil {
-			c.Status(http.StatusRequestEntityTooLarge)
+		var body map[string]any
+		if !validator.BindJSON(c, c.Request.Context(), &body) {
 			return
 		}
 		c.Status(http.StatusOK)
@@ -54,13 +54,19 @@ func TestBodyLimit(t *testing.T) {
 		rec := httptest.NewRecorder()
 		engine.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+		require.Contains(t, rec.Body.String(), "请求体过大")
 	})
 
 	t.Run("exceeds chunked stream", func(t *testing.T) {
-		req := httptest.NewRequest(http.MethodPost, "/json", strings.NewReader(strings.Repeat("x", 32)))
+		req := httptest.NewRequest(
+			http.MethodPost,
+			"/json",
+			strings.NewReader(`{"x":"`+strings.Repeat("a", 32)+`"}`),
+		)
 		req.ContentLength = -1
 		rec := httptest.NewRecorder()
 		engine.ServeHTTP(rec, req)
 		require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
+		require.Contains(t, rec.Body.String(), "请求体过大")
 	})
 }

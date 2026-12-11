@@ -110,24 +110,40 @@ func shutdown(
 	closeResources func(context.Context) error,
 	flush func(context.Context) error,
 ) error {
-	deadline, _ := total.Deadline()
-	withdrawCtx, cancel := context.WithTimeout(total, min(5*time.Second, time.Until(deadline)/4))
+	deadline, hasDeadline := total.Deadline()
+	withdrawCtx := total
+	var cancel context.CancelFunc
+	if hasDeadline {
+		withdrawCtx, cancel = context.WithTimeout(total, min(5*time.Second, max(0, time.Until(deadline)/4)))
+	}
 	withdrawErr := withdraw(withdrawCtx)
-	cancel()
+	if cancel != nil {
+		cancel()
+	}
 
-	reserve := min(5*time.Second, time.Until(deadline)/8)
-	work, cancelWork := context.WithDeadline(total, deadline.Add(-reserve))
-	defer cancelWork()
+	work := total
+	var cancelWork context.CancelFunc
+	var workDeadline time.Time
+	if hasDeadline {
+		reserve := min(5*time.Second, max(0, time.Until(deadline)/8))
+		workDeadline = deadline.Add(-reserve)
+		work, cancelWork = context.WithDeadline(total, workDeadline)
+		defer cancelWork()
+	}
 
 	// 并行停止服务并为其分配独立子预算，避免单个卡死服务饿死后续服务与资源释放。
 	var stopErr error
 	if len(started) > 0 {
-		remaining := time.Until(deadline.Add(-reserve))
-		serverBudget := remaining * 3 / 4
-		if serverBudget <= 0 {
-			serverBudget = remaining
+		stopCtx := work
+		var cancelStop context.CancelFunc
+		if hasDeadline {
+			remaining := max(0, time.Until(workDeadline))
+			serverBudget := remaining * 3 / 4
+			if serverBudget <= 0 {
+				serverBudget = remaining
+			}
+			stopCtx, cancelStop = context.WithTimeout(work, serverBudget)
 		}
-		stopCtx, cancelStop := context.WithTimeout(work, serverBudget)
 		errs := make([]error, len(started))
 		var wg sync.WaitGroup
 		for i, svc := range started {
@@ -150,7 +166,9 @@ func shutdown(
 		case <-stopCtx.Done():
 			stopErr = stopCtx.Err()
 		}
-		cancelStop()
+		if cancelStop != nil {
+			cancelStop()
+		}
 	}
 
 	resDone := make(chan error, 1)

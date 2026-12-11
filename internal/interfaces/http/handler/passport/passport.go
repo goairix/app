@@ -33,8 +33,7 @@ func (h *Handler) Login(ctx *gin.Context) {
 	platformType := ctx.GetHeader("PlatformType")
 
 	var req passport.LoginRequest
-	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusOK, api.Fail(spanCtx, validator.TransError(err), api.CodeFail))
+	if !validator.BindJSON(ctx, spanCtx, &req) {
 		return
 	}
 
@@ -60,8 +59,7 @@ func (h *Handler) RefreshToken(ctx *gin.Context) {
 	defer span.End()
 
 	var req passport.RefreshTokenRequest
-	if err := ctx.ShouldBindJSON(&req); err != nil {
-		ctx.JSON(http.StatusOK, api.Fail(spanCtx, validator.TransError(err), api.CodeFail))
+	if !validator.BindJSON(ctx, spanCtx, &req) {
 		return
 	}
 
