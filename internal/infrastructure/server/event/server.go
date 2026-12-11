@@ -2,11 +2,14 @@ package event
 
 import (
 	"context"
+	"time"
 
 	diEvent "github.com/goairix/app/internal/di/event"
 	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/event"
 )
+
+const defaultStartTimeout = 30 * time.Second
 
 // Server 事件消费者服务
 type Server struct {
@@ -46,7 +49,8 @@ func (s *Server) Start() error {
 			return err
 		}
 	}
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), defaultStartTimeout)
+	defer cancel()
 	return s.eventConsumer.Start(ctx)
 }
 

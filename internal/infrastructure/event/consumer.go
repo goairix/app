@@ -3,7 +3,10 @@ package event
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math/rand/v2"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,8 +19,9 @@ import (
 
 // handlerWrapper 处理器包装器
 type handlerWrapper struct {
-	handler Handler
-	logger  *zap.Logger
+	handler     Handler
+	handlerType string
+	logger      *zap.Logger
 }
 
 // createEvent 根据事件数据创建事件对象
@@ -62,7 +66,7 @@ func (w *handlerWrapper) handle(
 	w.logger.Debug(
 		"Handler starting to process event",
 		zap.String("eventType", eventType),
-		zap.String("handlerType", fmt.Sprintf("%T", w.handler)),
+		zap.String("handlerType", w.handlerType),
 		zap.String("aggregateID", aggregateID),
 		zap.String("aggregateName", aggregateName),
 	)
@@ -86,16 +90,16 @@ func (w *handlerWrapper) handle(
 		w.logger.Error(
 			"Handler failed to process event",
 			zap.String("eventType", eventType),
-			zap.String("handlerType", fmt.Sprintf("%T", w.handler)),
+			zap.String("handlerType", w.handlerType),
 			zap.Error(err),
 		)
-		return fmt.Errorf("handler %T failed to process event %s: %w", w.handler, eventType, err)
+		return fmt.Errorf("handler %s failed to process event %s: %w", w.handlerType, eventType, err)
 	}
 
 	w.logger.Debug(
 		"Handler successfully processed event",
 		zap.String("eventType", eventType),
-		zap.String("handlerType", fmt.Sprintf("%T", w.handler)),
+		zap.String("handlerType", w.handlerType),
 	)
 	return nil
 }
@@ -112,6 +116,7 @@ type ConsumerService struct {
 	handlers map[string][]*handlerWrapper // 存储处理器包装器
 	logger   *zap.Logger
 	mu       sync.RWMutex
+	starting bool
 	cancel   context.CancelFunc
 	done     chan struct{}
 }
@@ -147,9 +152,11 @@ func (s *ConsumerService) SubscribeHandler(handler any) error {
 	}
 
 	// 创建处理器包装器
+	handlerType := fmt.Sprintf("%T", eventHandler)
 	wrapper := &handlerWrapper{
-		handler: eventHandler,
-		logger:  s.logger,
+		handler:     eventHandler,
+		handlerType: handlerType,
+		logger:      s.logger,
 	}
 
 	// 为每个感兴趣的事件类型注册包装器
@@ -191,23 +198,32 @@ func (s *ConsumerService) SubscribeHandler(handler any) error {
 func (s *ConsumerService) Start(ctx context.Context) error {
 	s.logger.Info("Starting event consumer service")
 
-	// 获取所有需要订阅的事件类型
-	eventTypes := make([]string, 0)
-	s.mu.RLock()
-	if s.cancel != nil {
-		s.mu.RUnlock()
+	// 在写锁下检查并占用启动状态，避免并发 Start 覆盖 cancel 造成协程泄漏。
+	s.mu.Lock()
+	if s.starting || s.cancel != nil {
+		s.mu.Unlock()
 		return fmt.Errorf("event consumer service already started")
 	}
+	eventTypes := make([]string, 0, len(s.handlers))
 	for eventType := range s.handlers {
 		eventTypes = append(eventTypes, eventType)
 	}
-	s.mu.RUnlock()
-
-	// 如果没有处理器，则不需要启动消费
 	if len(eventTypes) == 0 {
+		s.mu.Unlock()
 		s.logger.Warn("No event handlers registered, skipping consumer start")
 		return nil
 	}
+	s.starting = true
+	s.mu.Unlock()
+
+	rollbackStarting := true
+	defer func() {
+		if rollbackStarting {
+			s.mu.Lock()
+			s.starting = false
+			s.mu.Unlock()
+		}
+	}()
 
 	// 先创建订阅，RabbitMQ 发布前必须有目标队列。
 	for _, eventType := range eventTypes {
@@ -224,11 +240,13 @@ func (s *ConsumerService) Start(ctx context.Context) error {
 			return fmt.Errorf("prepare event subscription %s: %w", eventType, err)
 		}
 	}
-	runCtx, cancel := context.WithCancel(ctx)
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	done := make(chan struct{})
 	s.mu.Lock()
 	s.cancel = cancel
 	s.done = done
+	s.starting = false
+	rollbackStarting = false
 	s.mu.Unlock()
 	var workers sync.WaitGroup
 	for _, eventType := range eventTypes {
@@ -275,7 +293,13 @@ func (s *ConsumerService) Stop(ctx context.Context) error {
 }
 
 func (s *ConsumerService) runSubscription(ctx context.Context, sub mqv2.Subscription) {
+	const (
+		minBackoff = time.Second
+		maxBackoff = 30 * time.Second
+	)
+	backoff := minBackoff
 	for ctx.Err() == nil {
+		started := time.Now()
 		err := s.consumer.Run(ctx, sub, s.handleMessage)
 		if ctx.Err() != nil {
 			return
@@ -285,13 +309,19 @@ func (s *ConsumerService) runSubscription(ctx context.Context, sub mqv2.Subscrip
 			zap.String("eventType", sub.Topic),
 			zap.Error(err),
 		)
-		timer := time.NewTimer(time.Second)
+		if time.Since(started) >= maxBackoff {
+			backoff = minBackoff
+		}
+		// 指数退避加抖动，避免 Broker 异常时每秒高频重连并刷爆错误日志。
+		wait := backoff + time.Duration(rand.Int64N(int64(backoff/2+1)))
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
 			return
 		case <-timer.C:
 		}
+		backoff = min(backoff*2, maxBackoff)
 	}
 }
 
@@ -306,7 +336,7 @@ func (s *ConsumerService) handleMessage(ctx context.Context, msg mqv2.Message) e
 		return nil
 	}
 
-	// 解析事件数据
+	// 解析事件数据；畸形载荷无法通过重试恢复，标记为永久错误避免毒丸死循环。
 	data, err := s.parseEventData(msg.Payload)
 	if err != nil {
 		s.logger.Error(
@@ -314,18 +344,18 @@ func (s *ConsumerService) handleMessage(ctx context.Context, msg mqv2.Message) e
 			zap.String("eventType", eventType),
 			zap.Error(err),
 		)
-		return fmt.Errorf("failed to parse event data: %w", err)
+		return mqv2.Permanent(fmt.Errorf("failed to parse event data: %w", err))
 	}
 
 	// 处理事件
 	return s.processEvent(ctx, eventType, data, handlers)
 }
 
-// getHandlers 获取指定事件类型的处理器
+// getHandlers 获取指定事件类型的处理器副本
 func (s *ConsumerService) getHandlers(eventType string) []*handlerWrapper {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.handlers[eventType]
+	return slices.Clone(s.handlers[eventType])
 }
 
 // parseEventData 解析事件数据
@@ -381,12 +411,23 @@ func (s *ConsumerService) processEvent(
 	}
 
 	if len(errs) > 0 {
-		return fmt.Errorf(
-			"failed to process event %s with %d errors: %v",
+		allPermanent := true
+		for _, err := range errs {
+			if !mqv2.IsPermanent(err) {
+				allPermanent = false
+				break
+			}
+		}
+		joined := fmt.Errorf(
+			"failed to process event %s with %d errors: %w",
 			eventType,
 			len(errs),
-			errs,
+			errors.Join(errs...),
 		)
+		if allPermanent {
+			return mqv2.Permanent(joined)
+		}
+		return joined
 	}
 
 	s.logger.Debug(
