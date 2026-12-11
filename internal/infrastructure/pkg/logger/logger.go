@@ -77,7 +77,7 @@ func (l *logger) log(ctx context.Context, level zapcore.Level, message string, f
 	if check == nil {
 		return
 	}
-	zapFields := make([]zap.Field, 0, len(fields)+3)
+	zapFields := make([]zap.Field, 0, len(fields)+5)
 	for _, field := range fields {
 		if field.Key == "error_field" {
 			zapFields = append(zapFields, zap.Error(field.Value.(error)))

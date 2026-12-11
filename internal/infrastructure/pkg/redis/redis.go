@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/redis/go-redis/v9"
 
@@ -99,15 +100,25 @@ func Open(ctx context.Context, settings config.RedisItem) (Client, error) {
 
 // Initialize explicitly opens the legacy standalone clients. App opens and owns each role separately.
 func Initialize(cfg *config.Config) (Client, error) {
-	main, err := Open(context.Background(), cfg.Redis.Main)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	main, err := Open(ctx, cfg.Redis.Main)
 	if err != nil {
 		return nil, err
 	}
-	cached, err := Open(context.Background(), cfg.Redis.Cache)
+	cached, err := Open(ctx, cfg.Redis.Cache)
 	if err != nil {
 		return nil, errors.Join(err, main.Close())
 	}
+	prevMain, prevCache := mainClient, cacheClient
 	mainClient, cacheClient = main, cached
+	if prevMain != nil {
+		_ = prevMain.Close()
+	}
+	if prevCache != nil {
+		_ = prevCache.Close()
+	}
 	return main, nil
 }
 
@@ -122,7 +133,16 @@ func CacheClient() Client {
 }
 
 func Close() error {
-	return errors.Join(mainClient.Close(), cacheClient.Close())
+	var errs []error
+	if mainClient != nil {
+		errs = append(errs, mainClient.Close())
+		mainClient = nil
+	}
+	if cacheClient != nil {
+		errs = append(errs, cacheClient.Close())
+		cacheClient = nil
+	}
+	return errors.Join(errs...)
 }
 
 // MainKey 构建安全key

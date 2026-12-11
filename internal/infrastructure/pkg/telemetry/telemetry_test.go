@@ -174,6 +174,7 @@ func TestConfiguredTransports(t *testing.T) {
 			t.Cleanup(func() { require.NoError(t, closeLog()) })
 			logger.Debug(spanCtx, "filtered debug")
 			logger.Info(spanCtx, "checkout.logs", logger.AddField("order", 42))
+			require.NoError(t, logger.ZapLogger().Sync())
 			var local struct {
 				Message string `json:"msg"`
 				Level   string

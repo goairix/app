@@ -1,6 +1,7 @@
 package logger
 
 import (
+	"errors"
 	"io"
 	"os"
 	"time"
@@ -15,7 +16,11 @@ import (
 	"github.com/goairix/app/internal/infrastructure/config"
 )
 
-const logFileExt = ".log"
+const (
+	logFileExt       = ".log"
+	logBufferSize    = 256 * 1024
+	logFlushInterval = time.Second
+)
 
 func newZapLogger(cfg *config.Config, exportLogs bool) (*zap.Logger, func() error, error) {
 	zapEncoderConfig := zapcore.EncoderConfig{
@@ -38,24 +43,34 @@ func newZapLogger(cfg *config.Config, exportLogs bool) (*zap.Logger, func() erro
 		return nil, nil, err
 	}
 
+	// 使用缓冲写入降低高并发下 file-rotatelogs 的全局锁竞争与双系统调用开销。
+	buffered := &zapcore.BufferedWriteSyncer{
+		WS:            zapcore.AddSync(fileWriter),
+		Size:          logBufferSize,
+		FlushInterval: logFlushInterval,
+	}
+
 	level := zapcore.InfoLevel
-	output := zapcore.AddSync(fileWriter)
+	var output zapcore.WriteSyncer = buffered
 	if cfg.App.Debug {
 		level = zapcore.DebugLevel
-		output = zapcore.NewMultiWriteSyncer(zapcore.AddSync(os.Stdout), output)
+		output = zapcore.NewMultiWriteSyncer(zapcore.AddSync(os.Stdout), buffered)
 	}
 	local := zapcore.NewCore(zapcore.NewJSONEncoder(zapEncoderConfig), output, level)
 	var provider otellog.LoggerProvider
 	if exportLogs {
 		provider = otel.GetLoggerProvider()
 	}
+	closeLog := func() error {
+		return errors.Join(buffered.Stop(), fileWriter.Close())
+	}
 	return otelzap.New(
 		local,
 		"github.com/goairix/app",
 		provider,
 		zap.AddCaller(),
-		zap.AddStacktrace(zap.WarnLevel),
-	), fileWriter.Close, nil
+		zap.AddStacktrace(zap.ErrorLevel),
+	), closeLog, nil
 }
 
 func logFileWriter(name string) (io.WriteCloser, error) {

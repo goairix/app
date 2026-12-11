@@ -10,24 +10,19 @@ import (
 
 // Error sets the error status on the span and adds an event with the error details.
 func Error(err error, span trace.Span) {
-	if err != nil {
-		_, file, line, _ := runtime.Caller(1)
-
-		span.SetAttributes(
-			attribute.String("error.message", err.Error()),
-			attribute.String("error.file", file),
-			attribute.Int64("error.line", int64(line)),
-		)
-
-		span.AddEvent(
-			"Error occurred",
-			trace.WithAttributes(
-				attribute.String("error.message", err.Error()),
-				attribute.String("error.file", file),
-				attribute.Int64("error.line", int64(line)),
-			),
-		)
-
-		span.SetStatus(codes.Error, err.Error())
+	if err == nil || span == nil || !span.IsRecording() {
+		return
 	}
+
+	_, file, line, _ := runtime.Caller(1)
+	msg := err.Error()
+	attrs := []attribute.KeyValue{
+		attribute.String("error.message", msg),
+		attribute.String("error.file", file),
+		attribute.Int64("error.line", int64(line)),
+	}
+
+	span.SetAttributes(attrs...)
+	span.AddEvent("Error occurred", trace.WithAttributes(attrs...))
+	span.SetStatus(codes.Error, msg)
 }

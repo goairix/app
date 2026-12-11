@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/url"
 	"sync"
+	"time"
 
 	"github.com/goairix/rpc"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
@@ -13,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/keepalive"
 
 	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
@@ -81,14 +83,20 @@ func newGRPCClients(
 		tracingOptions = nil // Use the providers installed at startup.
 	}
 	tracing := grpc.WithStatsHandler(otelgrpc.NewClientHandler(tracingOptions...))
+	clientKeepalive := grpc.WithKeepaliveParams(keepalive.ClientParameters{
+		Time:                60 * time.Second,
+		Timeout:             20 * time.Second,
+		PermitWithoutStream: true,
+	})
 	fixedOptions := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithNoProxy(),
 		tracing,
+		clientKeepalive,
 	}
 	discoveryOptions := []rpc.ServiceDiscoveryOption{
 		rpc.WithServiceDiscoveryLB(rpc.RoundRobin),
-		rpc.WithServiceDiscoveryGrpcDialOption(tracing),
+		rpc.WithServiceDiscoveryGrpcDialOption(tracing, clientKeepalive),
 	}
 	var discovery rpc.ServiceDiscovery
 	for _, name := range names {

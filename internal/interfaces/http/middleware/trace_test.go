@@ -101,6 +101,7 @@ func TestTraceHandler(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || response.TraceID != traceID {
 		t.Fatalf("response = %s, error = %v", w.Body.String(), err)
 	}
+	_ = logger.ZapLogger().Sync()
 	data, err := os.ReadFile(config.LogPath + "/trace-test.log")
 	if err != nil {
 		t.Fatal(err)
@@ -219,6 +220,7 @@ func TestPropagationWithoutRecording(t *testing.T) {
 	require.NotEqual(t, ids[0], ids[1])
 	require.Equal(t, inboundID, ids[2])
 
+	_ = logger.ZapLogger().Sync()
 	data, err := os.ReadFile(config.LogPath + "/propagation-test.log")
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")

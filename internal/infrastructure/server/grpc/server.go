@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/keepalive"
 
 	"github.com/goairix/app/internal/infrastructure/config"
 	telemetryMetrics "github.com/goairix/app/internal/infrastructure/pkg/telemetry/metrics"
@@ -83,6 +84,19 @@ func (s *Server) Start() error {
 	s.transport = rpc.NewLocalServer(
 		&rpcConfig.ServerConfig{ServiceAddr: s.bound},
 		rpc.WithServerGrpcServerOption(grpc.StatsHandler(handler)),
+		rpc.WithServerKeepalive(
+			keepalive.EnforcementPolicy{
+				MinTime:             20 * time.Second,
+				PermitWithoutStream: true,
+			},
+			keepalive.ServerParameters{
+				MaxConnectionIdle:     5 * time.Minute,
+				MaxConnectionAge:      30 * time.Minute,
+				MaxConnectionAgeGrace: 30 * time.Second,
+				Time:                  60 * time.Second,
+				Timeout:               20 * time.Second,
+			},
+		),
 	)
 	s.services, err = s.handlers.Bind(s.transport)
 	if err != nil {
