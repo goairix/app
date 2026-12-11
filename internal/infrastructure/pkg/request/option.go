@@ -8,12 +8,15 @@ import (
 const (
 	defaultRequestTimeout = 30 * time.Second
 	maxBufferSize         = 512 * 1000
+	defaultMaxBodyBytes   = 16 << 20 // 16 MiB
+	initScanBufferSize    = 4096
 )
 
 type requestOption struct {
 	ctx            context.Context
 	timeout        time.Duration
 	maxBufferSize  int
+	maxBodyBytes   int64
 	headers        map[string]string
 	tracerTransmit bool
 	traceIdKey     string
@@ -36,6 +39,7 @@ func defaultRequestOptions() *requestOption {
 		ctx:           context.Background(),
 		timeout:       defaultRequestTimeout,
 		maxBufferSize: maxBufferSize,
+		maxBodyBytes:  defaultMaxBodyBytes,
 		headers:       make(map[string]string),
 	}
 }
@@ -65,6 +69,15 @@ func WithHeader(key, value string) Option {
 func WithStreamMaxBufferSize(maxBufferSize int) Option {
 	return optionFunc(func(option *requestOption) {
 		option.maxBufferSize = maxBufferSize
+	})
+}
+
+// WithMaxBodyBytes 设置单次响应体最大读取字节数（<=0 时使用默认值）。
+func WithMaxBodyBytes(maxBytes int64) Option {
+	return optionFunc(func(option *requestOption) {
+		if maxBytes > 0 {
+			option.maxBodyBytes = maxBytes
+		}
 	})
 }
 

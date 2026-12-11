@@ -9,9 +9,27 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bytedance/sonic"
 )
+
+const (
+	defaultMaxLineBytes      = 1 << 20  // 1 MiB 单行上限
+	defaultMaxEventBytes     = 4 << 20  // 4 MiB 单事件累计上限
+	defaultMaxErrorBodyBytes = 64 << 10 // 64 KiB 400 错误体上限
+)
+
+var sharedSSEHTTPClient = newSharedSSEHTTPClient()
+
+func newSharedSSEHTTPClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 200
+	transport.MaxIdleConnsPerHost = 64
+	transport.IdleConnTimeout = 90 * time.Second
+	transport.ResponseHeaderTimeout = 30 * time.Second
+	return &http.Client{Transport: transport}
+}
 
 // Event 表示一个解析后的SSE事件
 // 兼容：标准SSE与payload内含event的风格
@@ -56,23 +74,50 @@ type Client struct {
 }
 
 func NewSSEClient() *Client {
-	return &Client{httpClient: &http.Client{}}
+	return &Client{httpClient: sharedSSEHTTPClient}
+}
+
+type eventNameProbe struct {
+	Event string `json:"event"`
 }
 
 // resolveEventName 保留旧接口约定，JSON 正文中有效的 event 字段优先。
 func resolveEventName(name, payload string) string {
-	if payload != "" {
-		var probe map[string]any
-		if sonic.Unmarshal([]byte(payload), &probe) == nil {
-			if event, ok := probe["event"].(string); ok && event != "" {
-				return event
-			}
+	trimmed := strings.TrimSpace(payload)
+	if len(trimmed) > 0 && trimmed[0] == '{' {
+		var probe eventNameProbe
+		if sonic.UnmarshalString(trimmed, &probe) == nil && probe.Event != "" {
+			return probe.Event
 		}
 	}
 	if name == "" {
 		return "message"
 	}
 	return name
+}
+
+// readBoundedLine 按最大字节上限读取一行，防止无换行的畸形流无限撑爆内存。
+func readBoundedLine(reader *bufio.Reader, maxBytes int) (string, error) {
+	var buf []byte
+	for {
+		fragment, isPrefix, err := reader.ReadLine()
+		if err != nil {
+			if len(buf) > 0 && errors.Is(err, io.EOF) {
+				return string(buf), nil
+			}
+			return "", err
+		}
+		if len(buf)+len(fragment) > maxBytes {
+			return "", errors.New("sse line exceeds maximum size")
+		}
+		if !isPrefix && len(buf) == 0 {
+			return string(fragment), nil
+		}
+		buf = append(buf, fragment...)
+		if !isPrefix {
+			return string(buf), nil
+		}
+	}
 }
 
 // Connect 建立SSE连接并解析事件
@@ -111,11 +156,12 @@ func (c *Client) Connect(
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		defer cancel()
 		defer func() {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 			_ = resp.Body.Close()
 		}()
 
 		if resp.StatusCode == http.StatusBadRequest {
-			b, _ := io.ReadAll(resp.Body)
+			b, _ := io.ReadAll(io.LimitReader(resp.Body, defaultMaxErrorBodyBytes))
 			return nil, nil, nil, errors.New(string(b))
 		}
 		return nil, nil, nil, errors.New("unexpected status: " + resp.Status)
@@ -134,10 +180,11 @@ func (c *Client) Connect(
 
 		reader := bufio.NewReader(resp.Body)
 		var (
-			dataLines []string
-			eventName string
-			id        string
-			retry     int
+			dataLines     []string
+			dataByteCount int
+			eventName     string
+			id            string
+			retry         int
 		)
 
 		commit := func() bool {
@@ -159,6 +206,7 @@ func (c *Client) Connect(
 			// 重置状态
 			clear(dataLines)
 			dataLines = dataLines[:0]
+			dataByteCount = 0
 			eventName = ""
 			id = ""
 			retry = 0
@@ -167,14 +215,13 @@ func (c *Client) Connect(
 
 		for {
 			var line string
-			line, err = reader.ReadString('\n')
+			line, err = readBoundedLine(reader, defaultMaxLineBytes)
 			if err != nil {
 				if !errors.Is(err, io.EOF) {
 					errCh <- err
 				}
 				return
 			}
-			line = strings.TrimRight(line, "\r\n")
 
 			if line == "" { // 消息边界
 				if !commit() {
@@ -196,6 +243,11 @@ func (c *Client) Connect(
 
 			switch field {
 			case "data":
+				dataByteCount += len(value) + 1
+				if dataByteCount > defaultMaxEventBytes {
+					errCh <- errors.New("sse event payload exceeds maximum size")
+					return
+				}
 				dataLines = append(dataLines, value)
 			case "event":
 				eventName = value

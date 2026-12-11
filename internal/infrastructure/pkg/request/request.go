@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/bytedance/sonic"
 	"github.com/pkg/errors"
@@ -19,6 +20,40 @@ import (
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
 	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 )
+
+const maxLogErrorBodyBytes = 4096
+
+var sharedHTTPClient = newSharedHTTPClient()
+
+func newSharedHTTPClient() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 200
+	transport.MaxIdleConnsPerHost = 64
+	transport.IdleConnTimeout = 90 * time.Second
+	transport.ResponseHeaderTimeout = 30 * time.Second
+	return &http.Client{Transport: transport}
+}
+
+func readLimitedBody(r io.Reader, limit int64) ([]byte, error) {
+	if limit <= 0 {
+		limit = defaultMaxBodyBytes
+	}
+	data, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > limit {
+		return nil, errors.Errorf("response body exceeds limit of %d bytes", limit)
+	}
+	return data, nil
+}
+
+func truncateForLog(data []byte) string {
+	if len(data) <= maxLogErrorBodyBytes {
+		return string(data)
+	}
+	return string(data[:maxLogErrorBodyBytes]) + "...(truncated)"
+}
 
 func (o *requestOption) newRequest(method, target string, body io.Reader) (*http.Request, context.CancelFunc, error) {
 	ctx, cancel := context.WithTimeout(o.ctx, o.timeout)
@@ -85,8 +120,7 @@ func request(requestUrl, method string, body io.Reader, opts ...Option) ([]byte,
 	}
 	defer cancel()
 
-	client := &http.Client{}
-	response, err = client.Do(req)
+	response, err = sharedHTTPClient.Do(req)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
 			err = errors.Wrap(context.DeadlineExceeded, "请求超时")
@@ -98,12 +132,12 @@ func request(requestUrl, method string, body io.Reader, opts ...Option) ([]byte,
 		_ = response.Body.Close()
 	}()
 
-	b, err := io.ReadAll(response.Body)
+	b, err := readLimitedBody(response.Body, reqOpts.maxBodyBytes)
 	if err == nil && response.StatusCode != 200 && response.StatusCode != 201 {
 		logger.Error(
 			reqOpts.ctx,
 			"请求错误",
-			logger.AddField("response", string(b)),
+			logger.AddField("response", truncateForLog(b)),
 		)
 		err = errors.New("请求错误")
 	}
@@ -152,8 +186,7 @@ func streamRequest(
 	}
 	defer cancel()
 
-	client := &http.Client{}
-	response, err = client.Do(req)
+	response, err = sharedHTTPClient.Do(req)
 	if err != nil {
 		return 0, err
 	}
@@ -163,12 +196,12 @@ func streamRequest(
 
 	if response.StatusCode != 200 && response.StatusCode != 201 {
 		var d []byte
-		d, err = io.ReadAll(response.Body)
+		d, err = readLimitedBody(response.Body, reqOpts.maxBodyBytes)
 		if err == nil {
 			logger.Error(
 				reqOpts.ctx,
 				"请求错误",
-				logger.AddField("response", string(d)),
+				logger.AddField("response", truncateForLog(d)),
 			)
 			err = errors.New(string(d))
 		}
@@ -176,8 +209,12 @@ func streamRequest(
 	}
 
 	scanner := bufio.NewScanner(response.Body)
-	// increase the buffer size to avoid running out of space
-	scanBuf := make([]byte, 0, reqOpts.maxBufferSize)
+	// 从小缓冲起步按需增长至 maxBufferSize，避免高并发流式请求提前占满堆内存。
+	initCap := min(initScanBufferSize, reqOpts.maxBufferSize)
+	if initCap <= 0 {
+		initCap = initScanBufferSize
+	}
+	scanBuf := make([]byte, 0, initCap)
 	scanner.Buffer(scanBuf, reqOpts.maxBufferSize)
 	for scanner.Scan() {
 		bts := scanner.Bytes()

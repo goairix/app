@@ -3,6 +3,7 @@ package wx
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"sync"
 	"time"
 
@@ -16,13 +17,24 @@ import (
 	"github.com/goairix/app/internal/infrastructure/pkg/logger"
 )
 
+var sharedWxHTTPClient = func() *http.Client {
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConns = 100
+	transport.MaxIdleConnsPerHost = 32
+	transport.IdleConnTimeout = 90 * time.Second
+	return &http.Client{
+		Transport: transport,
+		Timeout:   30 * time.Second,
+	}
+}()
+
 // Login 复用微信 SDK 客户端，登录会话始终使用启动时选择的 Redis 和键前缀。
 type Login struct {
 	client            redis.UniversalClient
 	keyPrefix         string
 	sdk               *miniapp.Client
 	miniProgramConfig miniapp.Config
-	miniProgramMu     sync.Mutex
+	miniProgramMu     sync.RWMutex
 }
 
 // NewLogin 为微信换码和手机号查询绑定缓存，SDK 凭据在请求时读取。
@@ -44,6 +56,14 @@ func (l *Login) miniProgram() (*miniapp.Client, error) {
 		AppSecret: cfg.ThirdParty.Wx.MiniProgram.Secret,
 	}
 
+	l.miniProgramMu.RLock()
+	if l.sdk != nil && l.miniProgramConfig == requested {
+		sdk := l.sdk
+		l.miniProgramMu.RUnlock()
+		return sdk, nil
+	}
+	l.miniProgramMu.RUnlock()
+
 	l.miniProgramMu.Lock()
 	defer l.miniProgramMu.Unlock()
 	if l.sdk != nil && l.miniProgramConfig == requested {
@@ -52,6 +72,7 @@ func (l *Login) miniProgram() (*miniapp.Client, error) {
 	client, err := miniapp.NewClient(
 		requested,
 		miniapp.WithCache(wxredis.New(l.client)),
+		miniapp.WithHTTPClient(sharedWxHTTPClient),
 	)
 	if err != nil {
 		return nil, err

@@ -1,36 +1,45 @@
 package retry
 
 import (
-	"log"
+	"context"
 	"time"
 )
 
-// Invoke 重试
+// Invoke 重试执行 tryFunc，直到成功或达到最大次数。
 func Invoke(tryFunc func() error, opts ...Option) {
+	_ = InvokeContext(context.Background(), tryFunc, opts...)
+}
+
+// InvokeContext 支持上下文取消的重试执行，按失败后的相对退避间隔等待。
+func InvokeContext(ctx context.Context, tryFunc func() error, opts ...Option) error {
 	options := defaultRetryOptions()
 	for _, opt := range opts {
 		opt.apply(options)
 	}
 
-	currentRetry := 0
-	nextTry := time.Now().Add(options.waitTimeFunc(currentRetry))
-
-	for {
-		log.Printf("第%d次执行", currentRetry+1)
-		err := tryFunc()
-		if err == nil {
+	var lastErr error
+	for attempt := 0; attempt < options.retryNum; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		lastErr = tryFunc()
+		if lastErr == nil {
+			return nil
+		}
+		if attempt+1 >= options.retryNum {
 			break
 		}
-
-		currentRetry++
-
-		if currentRetry >= options.retryNum {
-			break
+		wait := options.waitTimeFunc(attempt)
+		if wait <= 0 {
+			continue
 		}
-
-		nextWaitTime := options.waitTimeFunc(currentRetry)
-		nextTry = nextTry.Add(nextWaitTime)
-
-		time.Sleep(time.Until(nextTry))
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
 	}
+	return lastErr
 }
