@@ -1,17 +1,15 @@
 package idcard
 
 import (
-	"regexp"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
 
 // 校验系数
-var cardCoefficient = []int64{7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2}
+var cardCoefficient = [17]int64{7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2}
 
 // 校验码
-var checksum = []string{"1", "0", "X", "9", "8", "7", "6", "5", "4", "3", "2"}
+var checksum = [11]byte{'1', '0', 'X', '9', '8', '7', '6', '5', '4', '3', '2'}
 
 // Check 身份证有效性验证
 // @param idCard string 身份证号
@@ -19,30 +17,25 @@ func Check(idCard string) bool {
 	if len(idCard) != 18 {
 		return false
 	}
-	result, _ := regexp.MatchString(`^\d{17}[\dxX]$`, idCard)
-	if !result {
+
+	var sum int64
+	for i := 0; i < 17; i++ {
+		c := idCard[i]
+		if c < '0' || c > '9' {
+			return false
+		}
+		sum += cardCoefficient[i] * int64(c-'0')
+	}
+
+	last := idCard[17]
+	if last == 'x' {
+		last = 'X'
+	}
+	if (last < '0' || last > '9') && last != 'X' {
 		return false
 	}
 
-	pre17 := idCard[:17]                   // 前17位
-	suffix := strings.ToUpper(idCard[17:]) // 第18位为检验码
-
-	length := len(pre17)
-
-	// 前17位与校验系数相乘
-	var sum int64 = 0
-	for i := 0; i < length; i++ {
-		currentNum, err := strconv.ParseInt(string(pre17[i]), 10, 64)
-		if err != nil {
-			return false
-		}
-		sum += cardCoefficient[i] * currentNum
-	}
-
-	// 取模
-	seek := sum % 11
-
-	return suffix == checksum[seek]
+	return last == checksum[sum%11]
 }
 
 // Hide 隐藏身份证号中间位数
@@ -83,61 +76,33 @@ func HideRealName(realName, symbol string) string {
 // weightedFactors 信用代码加权因子
 var weightedFactors = []int64{1, 3, 9, 27, 19, 26, 16, 17, 20, 29, 25, 13, 8, 24, 10, 30, 28}
 
-// availableString 可用字符，去掉了I,O,S,V,Z等字符
-var availableString = []string{
-	"0",
-	"1",
-	"2",
-	"3",
-	"4",
-	"5",
-	"6",
-	"7",
-	"8",
-	"9",
-	"A",
-	"B",
-	"C",
-	"D",
-	"E",
-	"F",
-	"G",
-	"H",
-	"J",
-	"K",
-	"L",
-	"M",
-	"N",
-	"P",
-	"Q",
-	"R",
-	"T",
-	"U",
-	"W",
-	"X",
-	"Y",
-}
+// availableBytes 可用字符，去掉了I,O,S,V,Z等字符
+const availableBytes = "0123456789ABCDEFGHJKLMNPQRTUWXY"
+
+var availableIndex = func() [256]int8 {
+	var table [256]int8
+	for i := range table {
+		table[i] = -1
+	}
+	for i := 0; i < len(availableBytes); i++ {
+		table[availableBytes[i]] = int8(i)
+	}
+	return table
+}()
 
 // CompanyCreditCodeCheck 企业统一社会信用代码有效性验证
 func CompanyCreditCodeCheck(creditCode string) bool {
-	length := len(creditCode)
-	if length != 18 {
-		return false
-	}
-	result, _ := regexp.MatchString(`^[\dA-Z]+$`, creditCode)
-	if !result {
+	if len(creditCode) != 18 {
 		return false
 	}
 
-	var sum int64 = 0
-
-	for i := 0; i < length-1; i++ {
-		anCode := creditCode[i]
-		if pos := findFirstRange(availableString, string(anCode)); pos != -1 {
-			sum += int64(pos) * weightedFactors[i] // 权重与加权因子相乘之和
-		} else {
+	var sum int64
+	for i := 0; i < 17; i++ {
+		pos := availableIndex[creditCode[i]]
+		if pos < 0 {
 			return false
 		}
+		sum += int64(pos) * weightedFactors[i] // 权重与加权因子相乘之和
 	}
 
 	seek := 31 - sum%31
@@ -145,10 +110,7 @@ func CompanyCreditCodeCheck(creditCode string) bool {
 		seek = 0
 	}
 
-	logicCode := availableString[seek]
-	checkCode := creditCode[17:]
-
-	return logicCode == checkCode
+	return availableBytes[seek] == creditCode[17]
 }
 
 // CompanyCreditCodeHide 隐藏企业统一社会信用代码中间位数
@@ -190,21 +152,4 @@ func CompanyNameHide(companyName, symbol string) string {
 		return prefix + strings.Repeat(symbol, 14) + suffix
 	}
 	return companyName
-}
-
-func findFirstRange(str []string, target string) int {
-	var pos = -1
-	if len(str) == 0 {
-		return pos
-	}
-
-	length := len(str)
-	for i := 0; i < length; i++ {
-		if str[i] == target {
-			pos = i
-			break
-		}
-	}
-
-	return pos
 }

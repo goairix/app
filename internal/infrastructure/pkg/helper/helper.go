@@ -83,8 +83,9 @@ func Cartesian(data [][]uint64, delimiter string) []string {
 	return result
 }
 
+var reMarkdownLink = regexp.MustCompile(`\[.*?\(.*?\)`)
+
 // RemoveMarkdownLink 去除markdown文档中的超链接
 func RemoveMarkdownLink(markdown string) string {
-	regex := regexp.MustCompile(`\[.*?\(.*?\)`)
-	return regex.ReplaceAllString(markdown, "")
+	return reMarkdownLink.ReplaceAllString(markdown, "")
 }

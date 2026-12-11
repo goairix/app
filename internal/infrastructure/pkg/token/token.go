@@ -135,7 +135,6 @@ func VerifyToken(token string) (map[string]any, error) {
 		jwt.WithExpirationRequired(),
 	)
 	if err != nil {
-		log.Printf("%+v", err)
 		errMsg := "token错误"
 		if errors.Is(err, jwt.ErrTokenExpired) {
 			errMsg = "token已过期"

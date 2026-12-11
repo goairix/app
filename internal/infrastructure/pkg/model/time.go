@@ -26,13 +26,14 @@ type JSONTime struct {
 
 // MarshalJSON on JSONTime format Time field with %Y-%m-%d %H:%M:%S
 func (t JSONTime) MarshalJSON() ([]byte, error) {
-	zero, _ := time.Parse(time.DateTime, "0001-01-01 00:00:00")
-	zeroTime := JSONTime{Time: zero}
-	if t == zeroTime {
-		return []byte(fmt.Sprintf("\"%s\"", "")), nil
+	if t.IsZero() {
+		return []byte(`""`), nil
 	}
-	formatted := fmt.Sprintf("\"%s\"", t.Format(time.DateTime))
-	return []byte(formatted), nil
+	b := make([]byte, 0, len(time.DateTime)+2)
+	b = append(b, '"')
+	b = t.AppendFormat(b, time.DateTime)
+	b = append(b, '"')
+	return b, nil
 }
 
 func (t *JSONTime) UnmarshalJSON(data []byte) (err error) {
@@ -72,13 +73,14 @@ type JSONDate struct {
 }
 
 func (t JSONDate) MarshalJSON() ([]byte, error) {
-	zero, _ := time.Parse(time.DateOnly, "0001-01-01")
-	zeroTime := JSONDate{Time: zero}
-	if t == zeroTime {
-		return []byte(fmt.Sprintf("\"%s\"", "")), nil
+	if t.IsZero() {
+		return []byte(`""`), nil
 	}
-	formatted := fmt.Sprintf("\"%s\"", t.Format(time.DateOnly))
-	return []byte(formatted), nil
+	b := make([]byte, 0, len(time.DateOnly)+2)
+	b = append(b, '"')
+	b = t.AppendFormat(b, time.DateOnly)
+	b = append(b, '"')
+	return b, nil
 }
 
 func (t *JSONDate) UnmarshalJSON(data []byte) (err error) {

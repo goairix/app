@@ -2,25 +2,32 @@ package helper
 
 import (
 	"fmt"
-	"math/rand"
-	"time"
+	"math/rand/v2"
+	"sync"
 
 	"golang.org/x/text/language"
 	"golang.org/x/text/message"
 )
 
+var englishPrinterPool = sync.Pool{
+	New: func() any {
+		return message.NewPrinter(language.English)
+	},
+}
+
 // RandAreaNum 区间随机数(2端闭合区间)
-func RandAreaNum(min, max int) int {
-	rand.New(rand.NewSource(time.Now().UnixNano()))
-	return rand.Intn(max-min+1) + min
+func RandAreaNum(minVal, maxVal int) int {
+	return rand.IntN(maxVal-minVal+1) + minVal
 }
 
 // BigNumberThousandFormat 大数千分位分割格式化
 func BigNumberThousandFormat[T ~uint | ~uint16 | ~uint32 | ~uint64 | int | int16 | int32 | int64 | float32 | float64](
 	num T,
 ) string {
-	printer := message.NewPrinter(language.English)
-	return printer.Sprintf("%d", num)
+	printer := englishPrinterPool.Get().(*message.Printer)
+	out := printer.Sprintf("%d", num)
+	englishPrinterPool.Put(printer)
+	return out
 }
 
 // FileSizeFormat 格式化文件大小

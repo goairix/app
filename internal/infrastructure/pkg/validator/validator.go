@@ -9,22 +9,34 @@ import (
 	"github.com/goairix/app/internal/infrastructure/pkg/validator/idcard"
 )
 
+var (
+	reMobile    = regexp.MustCompile(`^(1[0-9][0-9]\d{4,8})$`)
+	rePhone     = regexp.MustCompile(`^(\d{4}-|\d{3}-)?(\d{8}|\d{7})$`)
+	rePhone400  = regexp.MustCompile(`^400(-\d{3,4}){2}$`)
+	reEmail     = regexp.MustCompile(`\w+([-+.]\w+)*@\w+([-.]\w+)*\.\w+([-.]\w+)*`)
+	reURL       = regexp.MustCompile(`^(http|https):\/\/(\w+:{0,1}\w*@)?(\S+)(:[0-9]+)?(\/|\/([\w#!:.?+=&%@!\-\/]))?$`)
+	reSSLURL    = regexp.MustCompile(`^https:\/\/(\w+:{0,1}\w*@)?(\S+)(:[0-9]+)?(\/|\/([\w#!:.?+=&%@!\-\/]))?$`)
+	reBankCard  = regexp.MustCompile(`^(\d{16}|\d{17}|\d{18}|\d{19})$`)
+	reDate      = regexp.MustCompile(`^(\d{4}|\d{2})-((0?([1-9]))|(1[0-2]))-((0?[1-9])|([12]([0-9]))|(3[0|1]))$`)
+	reShortDate = regexp.MustCompile(`^(\d{4}|\d{2})-((0?([1-9]))|(1[0-2]))$`)
+	reLetters   = regexp.MustCompile(`^([a-zA-Z])+$`)
+	reDigits    = regexp.MustCompile(`^\d+$`)
+	reSymbols   = regexp.MustCompile(`^\W+$`)
+)
+
 // IsMobile 判断是否为手机号
 func IsMobile(value string) bool {
-	result, _ := regexp.MatchString(`^(1[0-9][0-9]\d{4,8})$`, value)
-	return result
+	return reMobile.MatchString(value)
 }
 
 // IsPhone 判断是否为固定电话号码
 func IsPhone(value string) bool {
-	result, _ := regexp.MatchString(`^(\d{4}-|\d{3}-)?(\d{8}|\d{7})$`, value)
-	return result
+	return rePhone.MatchString(value)
 }
 
 // IsPhone400 判断是否为400电话
 func IsPhone400(value string) bool {
-	result, _ := regexp.MatchString(`^400(-\d{3,4}){2}$`, value)
-	return result
+	return rePhone400.MatchString(value)
 }
 
 // IsTel 判断是否为电话号码
@@ -34,26 +46,17 @@ func IsTel(value string) bool {
 
 // IsEmail 判断是否为邮箱
 func IsEmail(value string) bool {
-	result, _ := regexp.MatchString(`\w+([-+.]\w+)*@\w+([-.]\w+)*\.\w+([-.]\w+)*`, value)
-	return result
+	return reEmail.MatchString(value)
 }
 
 // IsUrl 判断是否为网址
 func IsUrl(value string) bool {
-	result, _ := regexp.MatchString(
-		`^(http|https):\/\/(\w+:{0,1}\w*@)?(\S+)(:[0-9]+)?(\/|\/([\w#!:.?+=&%@!\-\/]))?$`,
-		value,
-	)
-	return result
+	return reURL.MatchString(value)
 }
 
 // IsSSLUrl 判断是否为https链接
 func IsSSLUrl(value string) bool {
-	result, _ := regexp.MatchString(
-		`^https:\/\/(\w+:{0,1}\w*@)?(\S+)(:[0-9]+)?(\/|\/([\w#!:.?+=&%@!\-\/]))?$`,
-		value,
-	)
-	return result
+	return reSSLURL.MatchString(value)
 }
 
 // IsIdCard 是否身份证号
@@ -75,23 +78,17 @@ func IsCardAdult(idCard string) bool {
 
 // IsBankCard 是否银行卡号
 func IsBankCard(value string) bool {
-	result, _ := regexp.MatchString(`^(\d{16}|\d{17}|\d{18}|\d{19})$`, value)
-	return result
+	return reBankCard.MatchString(value)
 }
 
 // IsDate 是否为日期(年-月-日)
 func IsDate(value string) bool {
-	result, _ := regexp.MatchString(
-		`^(\d{4}|\d{2})-((0?([1-9]))|(1[0-2]))-((0?[1-9])|([12]([0-9]))|(3[0|1]))$`,
-		value,
-	)
-	return result
+	return reDate.MatchString(value)
 }
 
 // IsShortDate 是否为日期(年-月)
 func IsShortDate(value string) bool {
-	result, _ := regexp.MatchString(`^(\d{4}|\d{2})-((0?([1-9]))|(1[0-2]))$`, value)
-	return result
+	return reShortDate.MatchString(value)
 }
 
 // IsUintNumber 是否为整型数字
@@ -102,14 +99,9 @@ func IsUintNumber(value string) bool {
 
 	if value == "0" {
 		return true
-	} else {
-		number, _ := strconv.ParseUint(value, 10, 64)
-		if number == 0 {
-			return false
-		}
 	}
-
-	return true
+	number, _ := strconv.ParseUint(value, 10, 64)
+	return number != 0
 }
 
 // IsSafePassword 是否为安全的密码
@@ -117,22 +109,19 @@ func IsSafePassword(value string, length int) bool {
 	if length <= 0 {
 		length = 6
 	}
+	if len(value) < length {
+		return false
+	}
 	// 是否为纯字符
-	result, _ := regexp.MatchString(`^([a-zA-Z])+$`, value)
-	if result {
+	if reLetters.MatchString(value) {
 		return false
 	}
 	// 是否为纯数字
-	result, _ = regexp.MatchString(`^\d+$`, value)
-	if result {
+	if reDigits.MatchString(value) {
 		return false
 	}
 	// 是否为纯符号
-	result, _ = regexp.MatchString(`^\W+$`, value)
-	if result {
-		return false
-	}
-	if len(value) < length {
+	if reSymbols.MatchString(value) {
 		return false
 	}
 	return true

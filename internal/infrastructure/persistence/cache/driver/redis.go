@@ -3,7 +3,6 @@ package driver
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -49,18 +48,28 @@ func (r *Redis) Set(ctx context.Context, key string, val []byte, ttl time.Durati
 }
 
 func (r *Redis) Delete(ctx context.Context, key string) error {
-	return r.client.Del(ctx, r.key(key)).Err()
+	return r.client.Unlink(ctx, r.key(key)).Err()
 }
 
 func (r *Redis) ScanDeleteByPrefix(ctx context.Context, prefix string) error {
+	pattern := r.key(prefix) + "*"
+	if cluster, ok := r.client.(*redis.ClusterClient); ok {
+		return cluster.ForEachMaster(ctx, func(masterCtx context.Context, master *redis.Client) error {
+			return scanUnlinkClient(masterCtx, master, pattern)
+		})
+	}
+	return scanUnlinkClient(ctx, r.client, pattern)
+}
+
+func scanUnlinkClient(ctx context.Context, client redis.Cmdable, pattern string) error {
 	var cursor uint64
 	for {
-		keys, next, err := r.client.Scan(ctx, cursor, r.key(prefix)+"*", 100).Result()
+		keys, next, err := client.Scan(ctx, cursor, pattern, 100).Result()
 		if err != nil {
 			return err
 		}
 		if len(keys) > 0 {
-			if err := r.client.Del(ctx, keys...).Err(); err != nil {
+			if err := client.Unlink(ctx, keys...).Err(); err != nil {
 				return err
 			}
 		}
@@ -93,5 +102,5 @@ func (r *Redis) TagVersion(ctx context.Context, key string, seed []byte, ttl tim
 }
 
 func (r *Redis) key(key string) string {
-	return fmt.Sprintf("%s:%s", r.keyPrefix, key)
+	return r.keyPrefix + ":" + key
 }

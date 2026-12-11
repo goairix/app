@@ -23,14 +23,22 @@ func IsContainSlice[T comparable](maxSlice []T, minSlice []T) bool {
 
 // DiffSlice 切片差集
 func DiffSlice[T comparable](firstSlice []T, lastSlice []T) []T {
+	firstSet := make(map[T]struct{}, len(firstSlice))
+	for _, t := range firstSlice {
+		firstSet[t] = struct{}{}
+	}
+	lastSet := make(map[T]struct{}, len(lastSlice))
+	for _, t := range lastSlice {
+		lastSet[t] = struct{}{}
+	}
 	var diff []T
 	for _, t := range lastSlice {
-		if !Contain(firstSlice, t) {
+		if _, ok := firstSet[t]; !ok {
 			diff = append(diff, t)
 		}
 	}
 	for _, t := range firstSlice {
-		if !Contain(lastSlice, t) {
+		if _, ok := lastSet[t]; !ok {
 			diff = append(diff, t)
 		}
 	}

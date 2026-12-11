@@ -45,6 +45,11 @@ func VerifyPassword(hashedPassword string, plainPassword string) bool {
 	) == nil
 }
 
+var complexCharset = append(
+	append([]rune(nil), lo.AlphanumericCharset...),
+	[]rune("!@#$%^&*()_+-=[],./;<>?")...,
+)
+
 // RandomString 生成随机字符串
 // @param int length 生成字符串长度
 // @return string
@@ -59,9 +64,7 @@ func RandomString(length int, mode RandomStringMode) string {
 	case ModeComplex:
 		fallthrough
 	default:
-		charset := lo.AlphanumericCharset
-		charset = append(charset, []rune("!@#$%^&*()_+-=[],./;<>?")...)
-		return lo.RandomString(length, charset)
+		return lo.RandomString(length, complexCharset)
 	}
 }
 
@@ -109,15 +112,14 @@ func CreateOrderNo() string {
 
 // ReplaceString 批量替换字符串
 func ReplaceString(str string, findSlice, replaceSlice []string) string {
-	if len(findSlice) != len(replaceSlice) {
+	if len(findSlice) != len(replaceSlice) || len(findSlice) == 0 {
 		return str
 	}
-
+	pairs := make([]string, 0, len(findSlice)*2)
 	for i, find := range findSlice {
-		str = strings.ReplaceAll(str, find, replaceSlice[i])
+		pairs = append(pairs, find, replaceSlice[i])
 	}
-
-	return str
+	return strings.NewReplacer(pairs...).Replace(str)
 }
 
 // HideCellphone 隐藏手机号码中间四位
