@@ -3,6 +3,7 @@ package speech
 import (
 	"context"
 	"errors"
+	"net"
 	"sync"
 
 	"github.com/goairix/app/internal/infrastructure/pkg/third_party/tts/driver"
@@ -61,5 +62,10 @@ func (m *Manager) SendAudioData(ctx context.Context, id string, data []byte) err
 	if s == nil {
 		return errors.New("语音识别会话不存在")
 	}
-	return s.converter.SendAudioStream(ctx, data)
+	err := s.converter.SendAudioStream(ctx, data)
+	if errors.Is(err, net.ErrClosed) {
+		// 上游连接已意外断开且 SDK 可能不会回调 onClose，主动取消避免僵尸会话与协程泄漏。
+		s.cancel()
+	}
+	return err
 }

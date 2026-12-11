@@ -48,6 +48,11 @@ type recognitionStream struct {
 
 func (stream *recognitionStream) close() { stream.once.Do(stream.Shutdown) }
 
+const (
+	maxSpeechAudioBytes = 32 << 20 // 32 MiB 单次语音识别输入上限
+	speechChunkBytes    = 3200     // 100ms @ 16kHz 16-bit mono PCM
+)
+
 // Speech 阿里云语音识别实现
 type Speech struct {
 	active           atomic.Pointer[recognitionStream]
@@ -57,7 +62,8 @@ type Speech struct {
 	appKey           string
 	url, format      string
 	logger           *nls.NlsLogger
-	mutex            sync.Mutex
+	writeMu          sync.Mutex // 保护同步音频发送与 Stop 写操作
+	chanMu           sync.Mutex // 保护结果/错误通道及初始化状态，不跨网络 I/O 持有
 	initCompleteChan chan struct{}
 }
 
@@ -85,10 +91,13 @@ func (service *Service) NewSpeech(ctx context.Context) (*Speech, error) {
 
 // ConvertSpeechToText 实现一次性语音转文字
 func (s *Speech) ConvertSpeechToText(ctx context.Context, reader io.Reader) (*driver.Text, error) {
-	// 读取所有音频数据
-	audioData, err := io.ReadAll(reader)
+	// 限制读取上限，防止超大音频导致 OOM。
+	audioData, err := io.ReadAll(io.LimitReader(reader, maxSpeechAudioBytes+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(audioData) > maxSpeechAudioBytes {
+		return nil, errors.Errorf("audio payload exceeds limit of %d bytes", maxSpeechAudioBytes)
 	}
 
 	// 创建上下文，设置超时
@@ -107,51 +116,68 @@ func (s *Speech) ConvertSpeechToText(ctx context.Context, reader io.Reader) (*dr
 		return nil, err
 	}
 
-	// 确保资源清理
+	// 确保资源清理使用未取消上下文，避免超时后无法关闭连接。
 	defer func() {
-		_ = s.StopStreamRecognition(ctx)
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cleanupCancel()
+		_ = s.StopStreamRecognition(cleanupCtx)
 	}()
 
-	// 发送音频数据
-	err = s.SendAudioStream(ctx, audioData)
-	if err != nil {
-		return nil, err
+	// 等待初始化完成再发送音频
+	initTimer := time.NewTimer(5 * time.Second)
+	select {
+	case <-s.GetInitCompleteChan():
+		initTimer.Stop()
+	case initErr, ok := <-errChan:
+		initTimer.Stop()
+		if ok && initErr != nil {
+			return nil, initErr
+		}
+		return nil, errors.New("语音识别初始化中断")
+	case <-ctx.Done():
+		initTimer.Stop()
+		return nil, ctx.Err()
+	case <-initTimer.C:
+		return nil, errors.New("语音识别初始化超时")
 	}
 
-	// 停止识别
-	err = s.StopStreamRecognition(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	// 等待结果
-	var finalResult *driver.Text
-
-	// 使用单独的通道接收最终结果
+	// 提前启动结果消费协程，再分块发送并通知停止，避免结果通道阻塞或提前关连接丢结果。
 	resultChan := make(chan *driver.Text, 1)
 	locErrChan := make(chan error, 1)
 
 	go func() {
+		var finalResult *driver.Text
 		for {
 			select {
 			case result, ok := <-textChan:
 				if !ok {
-					// 通道已关闭
 					if finalResult != nil {
 						resultChan <- finalResult
+					} else {
+						locErrChan <- errors.New("语音识别连接已关闭")
 					}
 					return
 				}
 				if result.IsEnd {
-					resultChan <- result
+					if result.Content == "" && finalResult != nil {
+						finalResult.IsEnd = true
+						resultChan <- finalResult
+					} else {
+						resultChan <- result
+					}
 					return
 				}
 				finalResult = result
-			case err, ok := <-errChan:
+			case taskErr, ok := <-errChan:
 				if !ok {
+					if finalResult != nil {
+						resultChan <- finalResult
+					} else {
+						locErrChan <- errors.New("语音识别错误通道已关闭")
+					}
 					return
 				}
-				locErrChan <- err
+				locErrChan <- taskErr
 				return
 			case <-ctx.Done():
 				locErrChan <- errors.New("识别超时")
@@ -160,11 +186,24 @@ func (s *Speech) ConvertSpeechToText(ctx context.Context, reader io.Reader) (*dr
 		}
 	}()
 
+	// 分块发送音频数据
+	for offset := 0; offset < len(audioData); offset += speechChunkBytes {
+		end := min(offset+speechChunkBytes, len(audioData))
+		if err = s.SendAudioStream(ctx, audioData[offset:end]); err != nil {
+			return nil, err
+		}
+	}
+
+	// 停止识别并通知服务端返回最终结果
+	if err = s.StopStreamRecognition(ctx); err != nil {
+		return nil, err
+	}
+
 	// 等待最终结果或错误
 	select {
 	case result := <-resultChan:
 		return result, nil
-	case err := <-locErrChan:
+	case err = <-locErrChan:
 		return nil, err
 	case <-ctx.Done():
 		return nil, errors.New("识别超时")
@@ -176,8 +215,12 @@ func (s *Speech) StartStreamRecognition(
 	ctx context.Context,
 	config driver.SpeechRecognitionConfig,
 ) (chan *driver.Text, chan error, error) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
@@ -189,10 +232,15 @@ func (s *Speech) StartStreamRecognition(
 	// 创建连接配置
 	connConfig := nls.NewConnectionConfigWithToken(s.url, s.appKey, s.connectionToken)
 
-	// 创建结果和错误通道
-	s.resultChannel = make(chan *driver.Text, 10)
-	s.errorChannel = make(chan error, 1)
-	s.initCompleteChan = make(chan struct{}, 1)
+	// 在不跨网络建连持有 chanMu 的前提下初始化通道，避免回调争抢锁。
+	resultCh := make(chan *driver.Text, 10)
+	errorCh := make(chan error, 1)
+	initCh := make(chan struct{}, 1)
+	s.chanMu.Lock()
+	s.resultChannel = resultCh
+	s.errorChannel = errorCh
+	s.initCompleteChan = initCh
+	s.chanMu.Unlock()
 
 	// 创建语音识别实例
 	recognition, err := nls.NewSpeechRecognition(
@@ -206,6 +254,7 @@ func (s *Speech) StartStreamRecognition(
 		nil,
 	)
 	if err != nil {
+		s.closeChannels()
 		return nil, nil, err
 	}
 
@@ -221,28 +270,36 @@ func (s *Speech) StartStreamRecognition(
 	param.EnablePunctuationPrediction = config.EnablePunctuationPrediction
 	param.EnableInverseTextNormalization = config.EnableITN
 
-	// 启动识别
+	// 绑定建连阶段上下文取消，防止 SDK 同步建连无视 ctx 挂起。
+	stopDial := context.AfterFunc(ctx, recognition.Shutdown)
 	_, err = recognition.Start(param, nil)
+	if !stopDial() && err == nil {
+		recognition.Shutdown()
+		s.closeChannels()
+		return nil, nil, ctx.Err()
+	}
 	if err != nil {
+		recognition.Shutdown()
+		s.closeChannels()
 		return nil, nil, err
 	}
 
 	s.active.Store(&recognitionStream{recognition: recognition})
 
-	return s.resultChannel, s.errorChannel, nil
+	return resultCh, errorCh, nil
 }
 
 // SendAudioStream 发送音频流数据
 func (s *Speech) SendAudioStream(ctx context.Context, data []byte) error {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 
 	stream := s.active.Load()
 	if stream == nil {
 		return errors.New("语音识别未启动")
 	}
 
-	// 发送音频数据，最多重试3次
+	// 发送音频数据，最多重试3次，重试间隔响应 ctx 取消。
 	var err error
 	for i := 0; i < 3; i++ {
 		if ctxErr := ctx.Err(); ctxErr != nil {
@@ -258,8 +315,15 @@ func (s *Speech) SendAudioStream(ctx context.Context, data []byte) error {
 			break
 		}
 
-		// 短暂等待后重试
-		time.Sleep(10 * time.Millisecond)
+		if i < 2 {
+			timer := time.NewTimer(10 * time.Millisecond)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
+			case <-timer.C:
+			}
+		}
 	}
 
 	return err
@@ -273,14 +337,14 @@ func (s *Speech) StopStreamRecognition(ctx context.Context) error {
 	}
 
 	// The SDK writes both audio and Stop synchronously without a deadline.
-	// Closing its socket must be possible while either write holds the mutex.
+	// Closing its socket must be possible while either write holds the write mutex.
 	grace, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	interrupt := context.AfterFunc(grace, stream.close)
 	defer interrupt()
 
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
 	if s.active.Load() != stream {
 		return nil
 	}
@@ -293,123 +357,135 @@ func (s *Speech) StopStreamRecognition(ctx context.Context) error {
 	stream.close()
 	s.active.Store(nil)
 
-	// 主动发送一个最终结果，确保客户端收到is_end=true的消息
+	// 主动推送结束标记并关闭通道，防止 SDK 未回调 onClose 时消费者永久阻塞。
+	s.chanMu.Lock()
 	if s.resultChannel != nil {
 		select {
 		case s.resultChannel <- &driver.Text{
-			Content: "", // 可以为空或者使用最后一次的识别结果
+			Content: "",
 			IsEnd:   true,
 		}:
-			// 成功发送结果
 		default:
-			// 通道已满或已关闭，记录日志
-			s.logger.Printf("Failed to send final result to channel after stop")
+			if s.logger != nil {
+				s.logger.Printf("Failed to send final result to channel after stop")
+			}
 		}
+		close(s.resultChannel)
+		s.resultChannel = nil
 	}
+	if s.errorChannel != nil {
+		close(s.errorChannel)
+		s.errorChannel = nil
+	}
+	s.chanMu.Unlock()
 
 	return err
 }
 
+func (s *Speech) closeChannels() {
+	s.chanMu.Lock()
+	if s.resultChannel != nil {
+		close(s.resultChannel)
+		s.resultChannel = nil
+	}
+	if s.errorChannel != nil {
+		close(s.errorChannel)
+		s.errorChannel = nil
+	}
+	s.chanMu.Unlock()
+}
+
 func (s *Speech) GetInitCompleteChan() chan struct{} {
+	s.chanMu.Lock()
+	defer s.chanMu.Unlock()
 	return s.initCompleteChan
 }
 
 // 回调函数
 
 func (s *Speech) onTaskFailed(text string, param any) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
+	s.chanMu.Lock()
+	defer s.chanMu.Unlock()
 
 	if s.errorChannel != nil {
 		select {
 		case s.errorChannel <- errors.New(text):
-			// 成功发送错误
 		default:
-			// 通道已满或已关闭，记录日志
-			s.logger.Printf("Failed to send error to channel: %s", text)
+			if s.logger != nil {
+				s.logger.Printf("Failed to send error to channel: %s", text)
+			}
 		}
 	}
 }
 
 func (s *Speech) onStarted(text string, param any) {
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-	// 识别已启动
-	s.logger.Printf("Recognition started: %s", text)
+	s.chanMu.Lock()
+	defer s.chanMu.Unlock()
+	if s.logger != nil {
+		s.logger.Printf("Recognition started: %s", text)
+	}
 
 	if s.initCompleteChan != nil {
 		select {
-		case s.initCompleteChan <- struct{}{}: // 成功发送信号
-		default: // 通道已满或已关闭
+		case s.initCompleteChan <- struct{}{}:
+		default:
 		}
 	}
 }
 
 func (s *Speech) onResultChanged(text string, param any) {
-	// 中间结果
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
 	var result SpeechResult
 	if err := sonic.Unmarshal(helper.StringToBytes(text), &result); err != nil {
-		s.logger.Printf("Failed to parse result JSON: %v", err)
+		if s.logger != nil {
+			s.logger.Printf("Failed to parse result JSON: %v", err)
+		}
 		return
 	}
 
+	s.chanMu.Lock()
+	defer s.chanMu.Unlock()
 	if s.resultChannel != nil {
 		select {
 		case s.resultChannel <- &driver.Text{
 			Content: result.Payload.Result,
 			IsEnd:   false,
 		}:
-			// 成功发送结果
 		default:
-			// 通道已满或已关闭，记录日志
-			s.logger.Printf("Failed to send intermediate result to channel")
+			if s.logger != nil {
+				s.logger.Printf("Failed to send intermediate result to channel")
+			}
 		}
 	}
 }
 
 func (s *Speech) onCompleted(text string, param any) {
-	// 最终结果
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
 	var result SpeechResult
 	if err := sonic.Unmarshal(helper.StringToBytes(text), &result); err != nil {
-		s.logger.Printf("Failed to parse result JSON: %v", err)
+		if s.logger != nil {
+			s.logger.Printf("Failed to parse result JSON: %v", err)
+		}
 		return
 	}
 
+	s.chanMu.Lock()
+	defer s.chanMu.Unlock()
 	if s.resultChannel != nil {
 		select {
 		case s.resultChannel <- &driver.Text{
 			Content: result.Payload.Result,
 			IsEnd:   true,
 		}:
-			// 成功发送结果
 		default:
-			// 通道已满或已关闭，记录日志
-			s.logger.Printf("Failed to send final result to channel")
+			if s.logger != nil {
+				s.logger.Printf("Failed to send final result to channel")
+			}
 		}
 	}
 }
 
 func (s *Speech) onClose(param any) {
-	// 连接关闭，关闭通道
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-
-	// 安全关闭通道
-	if s.resultChannel != nil {
-		close(s.resultChannel)
-		s.resultChannel = nil
+	s.closeChannels()
+	if s.logger != nil {
+		s.logger.Printf("Connection closed")
 	}
-
-	if s.errorChannel != nil {
-		close(s.errorChannel)
-		s.errorChannel = nil
-	}
-
-	s.logger.Printf("Connection closed")
 }

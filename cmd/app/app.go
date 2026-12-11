@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os/signal"
-	"slices"
+	"sync"
 	"syscall"
 	"time"
 
@@ -114,27 +114,56 @@ func shutdown(
 	withdrawCtx, cancel := context.WithTimeout(total, min(5*time.Second, time.Until(deadline)/4))
 	withdrawErr := withdraw(withdrawCtx)
 	cancel()
+
 	reserve := min(5*time.Second, time.Until(deadline)/8)
 	work, cancelWork := context.WithDeadline(total, deadline.Add(-reserve))
 	defer cancelWork()
-	done := make(chan error, 1)
-	go func() {
-		var closeErr error
-		for _, svc := range slices.Backward(started) {
-			if e := svc.Stop(work); e != nil {
-				closeErr = errors.Join(closeErr, fmt.Errorf("停止 %s: %w", svc.Name(), e))
-			}
+
+	// 并行停止服务并为其分配独立子预算，避免单个卡死服务饿死后续服务与资源释放。
+	var stopErr error
+	if len(started) > 0 {
+		remaining := time.Until(deadline.Add(-reserve))
+		serverBudget := remaining * 3 / 4
+		if serverBudget <= 0 {
+			serverBudget = remaining
 		}
-		done <- errors.Join(closeErr, closeResources(work))
-	}()
-	var err error
-	select {
-	case closeErr := <-done:
-		err = closeErr
-	case <-work.Done():
-		err = work.Err()
+		stopCtx, cancelStop := context.WithTimeout(work, serverBudget)
+		errs := make([]error, len(started))
+		var wg sync.WaitGroup
+		for i, svc := range started {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if e := svc.Stop(stopCtx); e != nil {
+					errs[i] = fmt.Errorf("停止 %s: %w", svc.Name(), e)
+				}
+			}()
+		}
+		stopDone := make(chan struct{})
+		go func() {
+			wg.Wait()
+			close(stopDone)
+		}()
+		select {
+		case <-stopDone:
+			stopErr = errors.Join(errs...)
+		case <-stopCtx.Done():
+			stopErr = stopCtx.Err()
+		}
+		cancelStop()
 	}
-	return errors.Join(withdrawErr, err, flush(total))
+
+	resDone := make(chan error, 1)
+	go func() {
+		resDone <- closeResources(work)
+	}()
+	var resErr error
+	select {
+	case resErr = <-resDone:
+	case <-work.Done():
+		resErr = work.Err()
+	}
+	return errors.Join(withdrawErr, stopErr, resErr, flush(total))
 }
 
 func Execute() {

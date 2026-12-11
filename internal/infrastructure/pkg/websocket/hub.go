@@ -46,12 +46,18 @@ func NewHub(tracer trace.Tracer) *Hub {
 // every admitted handshake, connection and its recognition tasks have returned.
 func (h *Hub) Stop() <-chan struct{} {
 	h.mu.Lock()
-	defer h.mu.Unlock()
 	if h.stopped {
+		h.mu.Unlock()
 		return h.done
 	}
 	h.stopped = true
+	clients := make([]*Client, 0, len(h.clients))
 	for _, c := range h.clients {
+		clients = append(clients, c)
+	}
+	h.mu.Unlock()
+
+	for _, c := range clients {
 		c.close()
 	}
 	go func() {

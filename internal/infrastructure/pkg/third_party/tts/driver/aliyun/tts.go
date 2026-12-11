@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"sync"
 	"time"
 
 	nls "github.com/aliyun/alibabacloud-nls-go-sdk"
@@ -16,18 +17,64 @@ import (
 	"github.com/goairix/app/internal/infrastructure/pkg/third_party/tts/driver/helper"
 )
 
+const (
+	maxTTSAudioBytes  = 32 << 20 // 32 MiB 单次语音合成内存上限
+	defaultTTSWaitTTL = 60 * time.Second
+)
+
 // TTS 文字转语音
 type TTS struct {
 	speechSynthesis *nls.SpeechSynthesis
 	Reader          io.Reader
 	config          driver.TTSConfig
 	storage         *storage.Storage
+	callMu          sync.Mutex // 串行化同一实例上的合成调用，避免共享缓冲区/流互相覆盖
+	param           *userParam
 }
 
 type userParam struct {
-	Writer io.Writer
-	Logger *nls.NlsLogger
-	TaskID string
+	mu         sync.Mutex
+	Writer     io.Writer
+	buf        *bytes.Buffer
+	written    int
+	maxBytes   int
+	writeErr   error
+	closed     chan struct{}
+	closedOnce sync.Once
+	Logger     *nls.NlsLogger
+	TaskID     string
+}
+
+func (p *userParam) reset(target io.Writer, maxBytes int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if target == nil {
+		p.buf = bytes.NewBuffer(nil)
+		p.Writer = p.buf
+	} else {
+		p.buf = nil
+		p.Writer = target
+	}
+	p.written = 0
+	p.maxBytes = maxBytes
+	p.writeErr = nil
+	p.closed = make(chan struct{})
+	p.closedOnce = sync.Once{}
+}
+
+func (p *userParam) markClosed() {
+	p.mu.Lock()
+	ch := p.closed
+	p.mu.Unlock()
+	if ch != nil {
+		p.closedOnce.Do(func() { close(ch) })
+	}
+}
+
+func (p *userParam) closedChan() <-chan struct{} {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.closed
 }
 
 func (service *Service) NewTTS(ctx context.Context, cfg driver.TTSConfig, fs *storage.Storage) (*TTS, error) {
@@ -47,28 +94,28 @@ func (service *Service) NewTTS(ctx context.Context, cfg driver.TTSConfig, fs *st
 		token.Token.Id,
 	)
 
-	logger := nls.NewNlsLogger(os.Stderr, "TaskID-"+cfg.TaskID+": ", log.LstdFlags|log.Lmicroseconds)
-	logger.SetLogSil(false)
+	nlsLogger := nls.NewNlsLogger(os.Stderr, "TaskID-"+cfg.TaskID+": ", log.LstdFlags|log.Lmicroseconds)
+	nlsLogger.SetLogSil(false)
 	if current.App.Debug {
-		logger.SetDebug(true)
+		nlsLogger.SetDebug(true)
 	}
 
-	fileBytes := bytes.NewBuffer([]byte{})
-
-	ttsUserParam := new(userParam)
-	ttsUserParam.TaskID = cfg.TaskID
-	ttsUserParam.Logger = logger
-	ttsUserParam.Writer = fileBytes
+	ttsUserParam := &userParam{
+		TaskID: cfg.TaskID,
+		Logger: nlsLogger,
+	}
+	ttsUserParam.reset(nil, maxTTSAudioBytes)
 
 	tts := &TTS{
 		config:  cfg,
 		storage: fs,
-		Reader:  fileBytes,
+		Reader:  ttsUserParam.buf,
+		param:   ttsUserParam,
 	}
 
 	speechSynthesis, err := nls.NewSpeechSynthesis(
 		ttsConfig,
-		logger,
+		nlsLogger,
 		false,
 		tts.onTaskFailed,
 		tts.onSynthesisResult,
@@ -88,15 +135,19 @@ func (service *Service) NewTTS(ctx context.Context, cfg driver.TTSConfig, fs *st
 
 // Start 开始任务
 func (tts *TTS) Start(text string) (chan bool, error) {
+	return tts.startWithVoiceFormat(text, tts.config.Voice, tts.config.Format)
+}
+
+func (tts *TTS) startWithVoiceFormat(text, voice, format string) (chan bool, error) {
 	if text == "" {
 		return nil, errors.New("文本为空")
 	}
 	param := nls.DefaultSpeechSynthesisParam()
-	if tts.config.Voice != "" {
-		param.Voice = tts.config.Voice
+	if voice != "" {
+		param.Voice = voice
 	}
-	if tts.config.Format != "" {
-		param.Format = tts.config.Format
+	if format != "" {
+		param.Format = format
 	}
 
 	ch, err := tts.speechSynthesis.Start(text, param, nil)
@@ -109,19 +160,56 @@ func (tts *TTS) Start(text string) (chan bool, error) {
 
 // Wait 等待任务完成
 func (tts *TTS) Wait(ch chan bool, onCompleted func(reader io.Reader), onFailed func(err error)) {
+	tts.WaitContext(context.Background(), ch, onCompleted, onFailed)
+}
+
+// WaitContext 等待任务完成，同时监听 ctx 取消、连接提前断开与超时。
+func (tts *TTS) WaitContext(
+	ctx context.Context,
+	ch chan bool,
+	onCompleted func(reader io.Reader),
+	onFailed func(err error),
+) {
+	timer := time.NewTimer(defaultTTSWaitTTL)
+	defer timer.Stop()
+
+	var closedCh <-chan struct{}
+	if tts.param != nil {
+		closedCh = tts.param.closedChan()
+	}
+
 	select {
 	case done := <-ch:
+		tts.speechSynthesis.Shutdown()
 		if !done {
-			tts.speechSynthesis.Shutdown()
 			onFailed(errors.New("Wait Failed"))
 			return
 		}
-		tts.speechSynthesis.Shutdown()
+		if tts.param != nil {
+			tts.param.mu.Lock()
+			writeErr := tts.param.writeErr
+			var r io.Reader
+			if tts.param.buf != nil {
+				r = bytes.NewReader(tts.param.buf.Bytes())
+			}
+			tts.param.mu.Unlock()
+			if writeErr != nil {
+				onFailed(writeErr)
+				return
+			}
+			onCompleted(r)
+			return
+		}
 		onCompleted(tts.Reader)
-	case <-time.After(60 * time.Second):
+	case <-closedCh:
+		tts.speechSynthesis.Shutdown()
+		onFailed(errors.New("TTS connection closed before completion"))
+	case <-ctx.Done():
+		tts.speechSynthesis.Shutdown()
+		onFailed(ctx.Err())
+	case <-timer.C:
 		tts.speechSynthesis.Shutdown()
 		onFailed(errors.New("Wait timeout"))
-		return
 	}
 }
 
@@ -134,15 +222,7 @@ func (tts *TTS) params(param any) (*userParam, error) {
 }
 
 // onTaskFailed 任务失败事件回调
-func (tts *TTS) onTaskFailed(text string, param any) {
-	// p, err := tts.params(param)
-	// if err != nil {
-	//	log.Println(err)
-	//	return
-	// }
-
-	// p.Logger.Printf("TaskFailed: %s", text)
-}
+func (tts *TTS) onTaskFailed(text string, param any) {}
 
 // onSynthesisResult 音频流回调
 func (tts *TTS) onSynthesisResult(data []byte, param any) {
@@ -151,36 +231,49 @@ func (tts *TTS) onSynthesisResult(data []byte, param any) {
 		log.Println(err)
 		return
 	}
-	_, _ = p.Writer.Write(data)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.writeErr != nil || p.Writer == nil {
+		return
+	}
+	if p.maxBytes > 0 && p.written+len(data) > p.maxBytes {
+		p.writeErr = errors.Errorf("tts audio exceeds limit of %d bytes", p.maxBytes)
+		return
+	}
+	n, err := p.Writer.Write(data)
+	p.written += n
+	if err != nil {
+		p.writeErr = err
+	}
 }
 
 // onCompleted 完成事件回调
-func (tts *TTS) onCompleted(text string, param any) {
-	// p, err := tts.params(param)
-	// if err != nil {
-	//	log.Println(err)
-	//	return
-	// }
-
-	// p.Logger.Println("onCompleted:", text)
-}
+func (tts *TTS) onCompleted(text string, param any) {}
 
 // onClose 关闭链接事件回调
 func (tts *TTS) onClose(param any) {
-	// p, err := tts.params(param)
-	// if err != nil {
-	//	log.Println(err)
-	//	return
-	// }
-
-	// p.Logger.Println("onClosed")
+	if p, err := tts.params(param); err == nil {
+		p.markClosed()
+	}
 }
 
 // 实现 TextSpeechConverter 接口
 
 // ConvertTextToSpeech 将文本转换为语音
 func (tts *TTS) ConvertTextToSpeech(ctx context.Context, text string) (*driver.Speech, error) {
-	ch, err := tts.Start(text)
+	return tts.convertWithVoiceFormat(ctx, text, tts.config.Voice, tts.config.Format)
+}
+
+func (tts *TTS) convertWithVoiceFormat(ctx context.Context, text, voice, format string) (*driver.Speech, error) {
+	tts.callMu.Lock()
+	defer tts.callMu.Unlock()
+
+	if tts.param != nil {
+		tts.param.reset(nil, maxTTSAudioBytes)
+		tts.Reader = tts.param.buf
+	}
+
+	ch, err := tts.startWithVoiceFormat(text, voice, format)
 	if err != nil {
 		return nil, err
 	}
@@ -190,12 +283,18 @@ func (tts *TTS) ConvertTextToSpeech(ctx context.Context, text string) (*driver.S
 
 	uploader := tts.storage.FileSystem().Uploader()
 
-	tts.Wait(ch, func(reader io.Reader) {
-		// 上传文件
-		path, _ := helper.GenerateFilePath(".wav")
-		_ = uploader.Upload(ctx, path, reader)
+	tts.WaitContext(ctx, ch, func(reader io.Reader) {
+		path, genErr := helper.GenerateFilePath(".wav")
+		if genErr != nil {
+			convertErr = genErr
+			return
+		}
+		if uploadErr := uploader.Upload(ctx, path, reader); uploadErr != nil {
+			convertErr = uploadErr
+			return
+		}
 
-		speech.Format = tts.config.Format
+		speech.Format = format
 		speech.AudioURL = tts.storage.FullUrl(ctx, path)
 		speech.Duration = 0
 	}, func(err error) {
@@ -209,50 +308,39 @@ func (tts *TTS) ConvertTextToSpeech(ctx context.Context, text string) (*driver.S
 	return speech, nil
 }
 
-// ConvertTextToSpeechWithConfig 使用自定义配置将文本转换为语音
+// ConvertTextToSpeechWithConfig 使用自定义配置将文本转换为语音（不修改共享配置，避免并发竞态）
 func (tts *TTS) ConvertTextToSpeechWithConfig(
 	ctx context.Context,
 	text string,
 	config driver.SpeechSynthesisConfig,
 ) (*driver.Speech, error) {
-	// 保存原始配置
-	originalVoice := tts.config.Voice
-	originalFormat := tts.config.Format
-
-	// 应用新配置
+	voice := tts.config.Voice
 	if config.Voice != "" {
-		tts.config.Voice = config.Voice
+		voice = config.Voice
 	}
+	format := tts.config.Format
 	if config.Format != "" {
-		tts.config.Format = config.Format
+		format = config.Format
 	}
-
-	// 转换
-	speech, err := tts.ConvertTextToSpeech(ctx, text)
-
-	// 恢复原始配置
-	tts.config.Voice = originalVoice
-	tts.config.Format = originalFormat
-
-	return speech, err
+	return tts.convertWithVoiceFormat(ctx, text, voice, format)
 }
 
-// ConvertTextToSpeechStream 将文本转换为语音并写入流
+// ConvertTextToSpeechStream 将文本转换为语音并直接写入目标流，避免整段音频缓存在内存中。
 func (tts *TTS) ConvertTextToSpeechStream(ctx context.Context, text string, writer io.Writer) error {
-	ch, err := tts.Start(text)
+	tts.callMu.Lock()
+	defer tts.callMu.Unlock()
+
+	if tts.param != nil {
+		tts.param.reset(writer, 0)
+	}
+
+	ch, err := tts.startWithVoiceFormat(text, tts.config.Voice, tts.config.Format)
 	if err != nil {
 		return err
 	}
 
 	var convertErr error
-
-	tts.Wait(ch, func(reader io.Reader) {
-		// 将音频数据从reader复制到writer
-		_, err = io.Copy(writer, reader)
-		if err != nil {
-			convertErr = err
-		}
-	}, func(err error) {
+	tts.WaitContext(ctx, ch, func(_ io.Reader) {}, func(err error) {
 		convertErr = err
 	})
 

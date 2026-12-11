@@ -15,6 +15,8 @@ import (
 
 const (
 	writeWait      = 10 * time.Second
+	pongWait       = 60 * time.Second
+	pingPeriod     = 20 * time.Second
 	maxMessageSize = 1024 * 1024
 )
 
@@ -36,16 +38,25 @@ func (c *Client) close() {
 
 func (c *Client) readMessage() {
 	c.conn.SetReadLimit(maxMessageSize)
+	_ = c.conn.SetReadDeadline(time.Now().Add(pongWait))
+	c.conn.SetPongHandler(func(string) error {
+		return c.conn.SetReadDeadline(time.Now().Add(pongWait))
+	})
 	for {
-		ctx, span := c.hub.tracer.Start(c.ctx, "websocket.ReadMessage")
 		typ, data, err := c.conn.ReadMessage()
 		if err != nil {
-			c.recordError("read_message")
-			span.RecordError(err)
-			span.SetStatus(codes.Error, err.Error())
-			span.End()
+			expectedClose := c.ctx.Err() != nil || websocket.IsCloseError(
+				err,
+				websocket.CloseNormalClosure,
+				websocket.CloseGoingAway,
+			)
+			if !expectedClose {
+				c.recordError("read_message")
+			}
 			return
 		}
+		_ = c.conn.SetReadDeadline(time.Now().Add(pongWait))
+		ctx, span := c.hub.tracer.Start(c.ctx, "websocket.ReadMessage")
 		if c.hub.messagesReceivedTotal != nil {
 			c.hub.messagesReceivedTotal.Add(
 				ctx,
@@ -80,10 +91,12 @@ func (c *Client) recordError(label string) {
 	}
 }
 
-// writeMessage serializes application frames and heartbeats.
+// writeMessage serializes application frames, protocol pings, and heartbeats.
 func (c *Client) writeMessage() {
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
+	heartbeatTicker := time.NewTicker(5 * time.Second)
+	defer heartbeatTicker.Stop()
+	pingTicker := time.NewTicker(pingPeriod)
+	defer pingTicker.Stop()
 	for {
 		var err error
 		label := "write_message"
@@ -96,7 +109,11 @@ func (c *Client) writeMessage() {
 			if err == nil && c.hub.messagesSentTotal != nil {
 				c.hub.messagesSentTotal.Add(c.ctx, 1)
 			}
-		case <-ticker.C:
+		case <-pingTicker.C:
+			label = "ping"
+			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
+			err = c.conn.WriteMessage(websocket.PingMessage, nil)
+		case <-heartbeatTicker.C:
 			label = "heartbeat"
 			_ = c.conn.SetWriteDeadline(time.Now().Add(writeWait))
 			err = c.conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"heartbeat"}`))

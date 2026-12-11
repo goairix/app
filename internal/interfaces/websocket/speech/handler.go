@@ -93,14 +93,21 @@ func (m *Manager) start(ctx context.Context, id string) error {
 		m.mu.Unlock()
 	}()
 
+	initTimer := time.NewTimer(5 * time.Second)
+	defer initTimer.Stop()
 	select {
 	case <-ctx.Done():
+		s.cancel()
+		<-s.done
 		return ctx.Err()
 	case <-converter.GetInitCompleteChan():
 	case <-s.done:
 		return fmt.Errorf("语音识别已结束")
-	case <-time.After(5 * time.Second):
+	case <-initTimer.C:
 		logger.Warn(ctx, "等待语音识别初始化完成超时")
+		s.cancel()
+		<-s.done
+		return fmt.Errorf("语音识别初始化超时")
 	}
 	return nil
 }
