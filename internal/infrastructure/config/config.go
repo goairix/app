@@ -43,6 +43,7 @@ type Config struct {
 	MessageQueue MessageQueue        `mapstructure:"message_queue"`
 	Etcd         Etcd                `mapstructure:"etcd"`
 	Storage      Storage             `mapstructure:"storage"`
+	File         FileConfig          `mapstructure:"file"`
 	Monitor      Monitor             `mapstructure:"monitor"`
 	ThirdParty   ThirdParty          `mapstructure:"third_party"`
 }

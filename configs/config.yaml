@@ -181,51 +181,85 @@ etcd:
 # 文件存储配置
 storage:
   enabled: true
-  driver: local
-  cdn_domain: ""
+  driver: local # local | memory | minio | ali_oss | hw_obs | tx_cos | s3
+  sub_path: "" # 可选：对业务透明的逻辑子路径隔离前缀
+  cdn_domain: "" # 可选：对外访问/预签名替换的 CDN 或公网域名（含协议）
+  sign_expires: 15m # 预签名 GET/PUT/POST 默认有效期（最大 7d）
   local:
     root_path: "uploads"
-    multipart_storage: "file"
-    static_enabled: false # 是否开启本地静态资源代理
+    temp_dir: "" # 可选：分片临时目录，留空默认 <root_path>/.fs/multipart/parts
+    base_url: "" # 可选：本地驱动对外基础 URL，留空且 static_enabled=true 时自动基于 app.domain 推导
+    multipart_storage: "file" # file | redis
+    multipart_key_prefix: "fs:multipart:"
+    static_enabled: false # 是否开启受控本地静态资源服务（/uploads，自动隐藏 .fs/）
   minio:
     endpoint: ""
-    access_key_id: ""
-    access_key_secret: ""
+    internal_endpoint: ""
+    with_internal_endpoint: false
+    access_key: ""
+    access_secret: ""
     bucket: ""
     region: ""
     use_ssl: true
-    access_mode: "private"
+    ensure_bucket: false
+    access_mode: "private" # private | public-read
   ali_oss:
-    access_key_id: ""
-    access_key_secret: ""
-    bucket: ""
-    endpoint: ""
-    endpoint_internal: ""
+    region: "" # v2 V4 签名必填，如 cn-hangzhou
+    endpoint: "" # 可选，留空时按 region 自动推导
+    internal_endpoint: ""
     with_internal_endpoint: false
+    access_key: ""
+    access_secret: ""
+    bucket: ""
+    use_path_style: false
     access_mode: "private"
   hw_obs:
-    access_key_id: ""
-    access_key_secret: ""
-    bucket: ""
     endpoint: ""
-    endpoint_internal: ""
+    internal_endpoint: ""
     with_internal_endpoint: false
+    access_key: ""
+    access_secret: ""
+    bucket: ""
+    use_path_style: false
     access_mode: "private"
   tx_cos:
-    access_key_id: ""
-    access_key_secret: ""
-    endpoint: ""
-    endpoint_internal: ""
+    bucket_url: "" # 必填，含协议，如 https://example-1250000000.cos.ap-guangzhou.myqcloud.com
+    internal_endpoint: ""
     with_internal_endpoint: false
+    access_key: "" # SecretID
+    access_secret: "" # SecretKey
     access_mode: "private"
   s3:
-    access_key_id: ""
-    access_key_secret: ""
-    bucket: ""
-    endpoint: ""
-    endpoint_internal: ""
+    region: ""
+    endpoint: "" # 可选，对接 S3 兼容服务（R2/Ceph/SeaweedFS/MinIO 等）时配置
+    internal_endpoint: ""
     with_internal_endpoint: false
+    access_key: ""
+    access_secret: ""
+    bucket: ""
+    use_path_style: false # 对接 MinIO/Ceph/SeaweedFS 时设为 true
     access_mode: "private"
+
+# 文件业务策略配置（可按需覆盖默认允许扩展名和最大字节数）
+file:
+  direct_upload:
+    ticket_ttl: 15m
+  policy:
+    image:
+      allow_exts: ["png", "jpg", "jpeg", "gif", "bmp", "webp"]
+      max_size: 5242880 # 5 MiB
+    audio:
+      allow_exts: ["mp3", "wav", "flac", "mid", "ogg", "m4a"]
+      max_size: 20971520 # 20 MiB
+    video:
+      allow_exts: ["mp4", "mpg", "avi", "wmv", "mov", "flv", "rmvb", "3gp", "m4v", "mkv"]
+      max_size: 2147483648 # 2 GiB
+    document:
+      allow_exts: ["pdf", "docx", "doc", "xlsx", "xls", "pptx", "ppt", "csv", "txt", "md", "markdown", "html"]
+      max_size: 52428800 # 50 MiB
+    compressed:
+      allow_exts: ["zip", "rar", "tar", "tar.gz", "gz", "tgz", "tbz2", "tbz"]
+      max_size: 524288000 # 500 MiB
 
 # 可观测性配置，修改后重启服务生效。gRPC 明文示例：grpc + http://127.0.0.1:4317。
 monitor:

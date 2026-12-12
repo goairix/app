@@ -95,6 +95,13 @@ func decodeConfig(v *viper.Viper) (*Config, error) {
 		return nil, err
 	}
 
+	var fileConfig FileConfig
+	fileSection := section(v, "file")
+	fileBindEnv(fileSection)
+	if err := fileSection.Unmarshal(&fileConfig); err != nil {
+		return nil, err
+	}
+
 	var monitorConfig Monitor
 	monitor := section(v, "monitor")
 	monitorBindEnv(monitor)
@@ -126,6 +133,7 @@ func decodeConfig(v *viper.Viper) (*Config, error) {
 		MessageQueue: messageQueueConfig,
 		Etcd:         etcdConfig,
 		Storage:      storageConfig,
+		File:         fileConfig,
 		Monitor:      monitorConfig,
 		ThirdParty:   thirdPartyConfig,
 	}
