@@ -1,13 +1,15 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
-	"mime/multipart"
+	"io"
+	"net/http"
 	"path"
-	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,27 +19,43 @@ import (
 	"github.com/goairix/app/internal/domain/file/model"
 	filePort "github.com/goairix/app/internal/domain/file/port"
 	"github.com/goairix/app/internal/domain/file/repository"
-	"github.com/goairix/app/internal/infrastructure/pkg/helper"
+	"github.com/goairix/app/internal/domain/file/valueobject"
 )
 
-// UploaderDomainService 文件上传领域服务
+const sniffHeaderBytes = 512
+
+// UploaderDomainService 文件上传领域服务（与传输协议无关）。
 type UploaderDomainService interface {
-	// UploadFile 普通文件上传
-	UploadFile(ctx context.Context, file *multipart.FileHeader) (*model.File, error)
-	// InitMultipartUpload 初始化分片上传
-	InitMultipartUpload(ctx context.Context, filename string, fileSize int64) (string, string, error)
-	// UploadPart 上传分片
+	// UploadFile 普通文件上传，校验策略并写入存储，返回仅含逻辑路径的文件模型。
+	UploadFile(ctx context.Context, input model.UploadInput) (*model.File, error)
+	// InitMultipartUpload 校验策略并在存储侧初始化分片上传会话。
+	InitMultipartUpload(ctx context.Context, filename string, fileSize int64) (*model.MultipartUpload, error)
+	// UploadPart 上传单个分片并返回存储侧校验后的分片元数据。
 	UploadPart(
 		ctx context.Context,
-		path string,
-		uploadId string,
+		filePath string,
+		uploadID string,
 		partNumber int,
-		file *multipart.FileHeader,
+		body io.Reader,
+		size int64,
 	) (*model.Part, error)
-	// CompleteMultipartUpload 完成分片上传
+	// CompleteMultipartUpload 校验已上传分片的真实大小与 ETag，合并发布对象并返回文件模型。
 	CompleteMultipartUpload(ctx context.Context, mu *model.MultipartUpload, parts []model.Part) (*model.File, error)
-	// MultipartUploadStatus 分片上传状态
+	// MultipartUploadStatus 查询存储侧已上传分片列表与逻辑路径。
 	MultipartUploadStatus(ctx context.Context, mu *model.MultipartUpload) ([]model.Part, string, error)
+	// PrepareDirectUpload 校验直传参数并生成待确认直传会话模型。
+	PrepareDirectUpload(
+		ctx context.Context,
+		filename string,
+		fileSize int64,
+		mode model.DirectUploadMode,
+	) (*model.DirectUpload, error)
+	// ValidateConfirmedDirectUpload 根据存储侧真实对象元信息校验直传结果并构建文件模型。
+	ValidateConfirmedDirectUpload(
+		ctx context.Context,
+		du *model.DirectUpload,
+		meta *filePort.ObjectMeta,
+	) (*model.File, error)
 }
 
 type uploaderDomainService struct {
@@ -46,6 +64,7 @@ type uploaderDomainService struct {
 	policy         filePort.FilePolicy
 }
 
+// NewUploaderDomainService 创建文件上传领域服务。
 func NewUploaderDomainService(
 	fileRepository repository.FileRepository,
 	storage filePort.FileStorage,
@@ -58,47 +77,42 @@ func NewUploaderDomainService(
 	}
 }
 
-// generateFilePath 生成上传文件路径
+// generateFilePath 生成不含域名与首尾斜杠的逻辑存储路径。
 func (svc *uploaderDomainService) generateFilePath(ext string) (string, error) {
-	if strings.ContainsRune(ext, '/') { // 防止路径注入
-		ext = ".invalid"
+	cleaned := strings.ToLower(strings.TrimLeft(strings.TrimSpace(ext), "."))
+	if cleaned == "" || strings.ContainsAny(cleaned, `/\`) || strings.Contains(cleaned, "..") {
+		cleaned = "bin"
 	}
-	if !strings.HasPrefix(ext, ".") {
-		ext = "." + ext
-	}
-	ext = "." + strings.ReplaceAll(ext, ".", "")
 
 	now := time.Now()
 	dateDir := now.Format("2006/01/02")
 
 	// 生成唯一文件名部分（纳秒时间戳+随机熵）
-	randomBytes := make([]byte, 4) // 4字节提供32位熵值
+	randomBytes := make([]byte, 4)
 	if _, err := rand.Read(randomBytes); err != nil {
 		return "", err
 	}
 
-	// 构建最终文件名（格式：时间戳_随机数.扩展名）
 	fileName := fmt.Sprintf(
-		"%d_%s%s",
+		"%d_%s.%s",
 		now.UnixNano(),
 		base64.RawURLEncoding.EncodeToString(randomBytes),
-		ext,
+		cleaned,
 	)
 
-	return path.Join(
-		"resources",
-		dateDir,
-		fileName,
-	), nil
+	return path.Join("resources", dateDir, fileName), nil
 }
 
-// checkFileAllow 检查文件上传限制
+// checkFileAllow 校验扩展名是否在允许列表且文件大小未超过限制。
 func (svc *uploaderDomainService) checkFileAllow(ext, mimeType string, size int64) error {
-	ext = strings.TrimLeft(ext, ".")
-	mediaType := model.DetermineMediaType(ext, mimeType)
+	if size < 0 {
+		return errors.ErrFileSizeExceeded
+	}
+	trimmedExt := strings.ToLower(strings.TrimLeft(ext, "."))
+	mediaType := model.DetermineMediaType(trimmedExt, mimeType)
 
 	allowedExts, maxSize := svc.policy.Allow(mediaType)
-	if !helper.Contain(allowedExts, ext) {
+	if !slices.Contains(allowedExts, trimmedExt) {
 		return errors.ErrFileInvalidType
 	}
 	if size > maxSize {
@@ -107,17 +121,36 @@ func (svc *uploaderDomainService) checkFileAllow(ext, mimeType string, size int6
 	return nil
 }
 
-func (svc *uploaderDomainService) UploadFile(ctx context.Context, file *multipart.FileHeader) (*model.File, error) {
-	ext := strings.ToLower(filepath.Ext(file.Filename))
-	mimeType := svc.storage.TypeByExtension(file.Filename)
+func (svc *uploaderDomainService) UploadFile(ctx context.Context, input model.UploadInput) (*model.File, error) {
+	if input.Body == nil {
+		return nil, errors.ErrFileUploadFailed
+	}
 
-	// 检查文件上传限制
-	if err := svc.checkFileAllow(ext, mimeType, file.Size); err != nil {
+	ext := model.ExtractExtension(input.Filename)
+	mimeType := svc.storage.InferContentType(input.Filename, input.ContentType)
+
+	// 读取前 512 字节用于内容安全嗅探，随后拼回无损流上传。
+	header := make([]byte, sniffHeaderBytes)
+	n, readErr := io.ReadFull(input.Body, header)
+	if readErr != nil && readErr != io.EOF && readErr != io.ErrUnexpectedEOF {
+		return nil, errors.ErrFileUploadFailed.Wrap(readErr)
+	}
+	header = header[:n]
+	if n > 0 {
+		sniffed := http.DetectContentType(header)
+		if isDangerousContentMismatch(model.DetermineMediaType(ext, mimeType), sniffed) {
+			return nil, errors.ErrFileInvalidType
+		}
+		if mimeType == "application/octet-stream" && sniffed != "" {
+			mimeType = sniffed
+		}
+	}
+
+	if err := svc.checkFileAllow(ext, mimeType, input.Size); err != nil {
 		return nil, err
 	}
 
-	// 查重
-	exists, err := svc.fileRepository.CheckFileNameExists(ctx, file.Filename, uuid.Nil)
+	exists, err := svc.fileRepository.CheckFileNameExists(ctx, input.Filename, uuid.Nil)
 	if err != nil {
 		return nil, errors.ErrFileCheckFailed.Wrap(err)
 	}
@@ -125,89 +158,104 @@ func (svc *uploaderDomainService) UploadFile(ctx context.Context, file *multipar
 		return nil, errors.ErrFileNameExists
 	}
 
-	// 生成最终路径（相对路径）并在上传前校验领域模型，避免非法文件上传后遗留孤儿对象。
+	// 生成逻辑路径并在上传前校验领域模型，避免非法文件上传后遗留孤儿对象。
 	filePath, err := svc.generateFilePath(ext)
 	if err != nil {
 		return nil, errors.ErrFileUploadFailed.Wrap(err)
 	}
 	f := model.NewFile(
-		file.Filename,
+		input.Filename,
 		ext,
 		filePath,
 		mimeType,
-		uint64(file.Size),
+		uint64(input.Size),
 	)
 	if err = f.Validate(); err != nil {
 		return nil, err
 	}
 
-	src, err := file.Open()
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = src.Close() }()
-
-	// 上传
-	if err = svc.storage.Upload(ctx, filePath, src, mimeType); err != nil {
+	fullBody := io.MultiReader(bytes.NewReader(header), input.Body)
+	if err = svc.storage.Upload(ctx, filePath, fullBody, input.Size, mimeType); err != nil {
 		return nil, errors.ErrFileUploadFailed.Wrap(err)
 	}
 
 	return f, nil
 }
 
+// isDangerousContentMismatch 拦截将 HTML/脚本等危险内容伪装成图片或音视频上传的行为。
+func isDangerousContentMismatch(mediaType valueobject.MediaType, sniffed string) bool {
+	if mediaType != valueobject.MediaTypeImage &&
+		mediaType != valueobject.MediaTypeAudio &&
+		mediaType != valueobject.MediaTypeVideo {
+		return false
+	}
+	lower := strings.ToLower(sniffed)
+	return strings.HasPrefix(lower, "text/html") ||
+		strings.HasPrefix(lower, "text/javascript") ||
+		strings.HasPrefix(lower, "application/javascript") ||
+		strings.HasPrefix(lower, "image/svg+xml")
+}
+
 func (svc *uploaderDomainService) InitMultipartUpload(
 	ctx context.Context,
 	filename string,
 	fileSize int64,
-) (string, string, error) {
-	ext := strings.ToLower(filepath.Ext(filename))
-	mimeType := svc.storage.TypeByExtension(filename)
+) (*model.MultipartUpload, error) {
+	if strings.TrimSpace(filename) == "" {
+		return nil, errors.ErrFileNameEmpty
+	}
+	ext := model.ExtractExtension(filename)
+	mimeType := svc.storage.InferContentType(filename, "")
 
 	if err := svc.checkFileAllow(ext, mimeType, fileSize); err != nil {
-		return "", "", err
+		return nil, err
 	}
 
-	// 查重
 	exists, err := svc.fileRepository.CheckFileNameExists(ctx, filename, uuid.Nil)
 	if err != nil {
-		return "", "", errors.ErrFileCheckFailed.Wrap(err)
+		return nil, errors.ErrFileCheckFailed.Wrap(err)
 	}
 	if exists {
-		return "", "", errors.ErrFileNameExists
+		return nil, errors.ErrFileNameExists
 	}
 
-	filePath, _ := svc.generateFilePath(ext)
-
-	uploadId, err := svc.storage.InitMultipartUpload(ctx, filePath, mimeType)
+	filePath, err := svc.generateFilePath(ext)
 	if err != nil {
-		return "", "", errors.ErrMultipartInitFailed.Wrap(err)
+		return nil, errors.ErrMultipartInitFailed.Wrap(err)
 	}
 
-	return uploadId, filePath, nil
+	uploadID, err := svc.storage.InitMultipartUpload(ctx, filePath, mimeType)
+	if err != nil {
+		return nil, errors.ErrMultipartInitFailed.Wrap(err)
+	}
+
+	return model.NewMultipartUpload(
+		filename,
+		filePath,
+		uint64(fileSize),
+		mimeType,
+		ext,
+		uploadID,
+	), nil
 }
 
 func (svc *uploaderDomainService) UploadPart(
 	ctx context.Context,
-	path string,
-	uploadId string,
+	filePath string,
+	uploadID string,
 	partNumber int,
-	file *multipart.FileHeader,
+	body io.Reader,
+	size int64,
 ) (*model.Part, error) {
-	src, err := file.Open()
-	if err != nil {
-		return nil, errors.ErrMultipartReadFailed.Wrap(err)
+	if body == nil || size < 0 || partNumber < 1 {
+		return nil, errors.ErrMultipartUploadFailed
 	}
-	defer func() { _ = src.Close() }()
 
-	etag, err := svc.storage.UploadPart(ctx, path, uploadId, partNumber, src)
+	part, err := svc.storage.UploadPart(ctx, filePath, uploadID, partNumber, body, size)
 	if err != nil {
 		return nil, errors.ErrMultipartUploadFailed.Wrap(err)
 	}
-	return &model.Part{
-		PartNumber: partNumber,
-		ETag:       etag,
-		Size:       file.Size,
-	}, nil
+	return &part, nil
 }
 
 func (svc *uploaderDomainService) CompleteMultipartUpload(
@@ -215,29 +263,57 @@ func (svc *uploaderDomainService) CompleteMultipartUpload(
 	mu *model.MultipartUpload,
 	parts []model.Part,
 ) (*model.File, error) {
-	var totalSize int64
-	for _, p := range parts {
-		totalSize += p.Size
+	if len(parts) == 0 {
+		return nil, errors.ErrMultipartCompleteFailed
 	}
 
-	// 检查限制
-	if err := svc.checkFileAllow(mu.Ext, mu.MimeType, totalSize); err != nil {
+	// 以存储侧实际已上传分片作为权威来源，防止伪造分片大小或跳过上传。
+	uploaded, err := svc.storage.ListUploadedParts(ctx, mu.Path, mu.UploadID)
+	if err != nil {
+		return nil, errors.ErrMultipartCompleteFailed.Wrap(err)
+	}
+	byNumber := make(map[int]model.Part, len(uploaded))
+	for _, item := range uploaded {
+		byNumber[item.PartNumber] = item
+	}
+
+	verified := make([]model.Part, 0, len(parts))
+	seen := make(map[int]struct{}, len(parts))
+	var totalSize int64
+	for _, reqPart := range parts {
+		if _, dup := seen[reqPart.PartNumber]; dup {
+			return nil, errors.ErrMultipartCompleteFailed
+		}
+		seen[reqPart.PartNumber] = struct{}{}
+
+		actual, ok := byNumber[reqPart.PartNumber]
+		if !ok {
+			return nil, errors.ErrMultipartCompleteFailed
+		}
+		if reqPart.ETag != "" &&
+			strings.Trim(reqPart.ETag, "\"") != strings.Trim(actual.ETag, "\"") {
+			return nil, errors.ErrMultipartCompleteFailed
+		}
+		totalSize += actual.Size
+		verified = append(verified, actual)
+	}
+
+	if err = svc.checkFileAllow(mu.Ext, mu.MimeType, totalSize); err != nil {
 		return nil, err
 	}
 
-	filePath := mu.Path
-	if err := svc.storage.CompleteMultipartUpload(ctx, filePath, mu.UploadID, parts); err != nil {
+	if err = svc.storage.CompleteMultipartUpload(ctx, mu.Path, mu.UploadID, verified); err != nil {
 		return nil, errors.ErrMultipartCompleteFailed.Wrap(err)
 	}
 
 	f := model.NewFile(
 		mu.FileName,
 		mu.Ext,
-		filePath,
+		mu.Path,
 		mu.MimeType,
 		uint64(totalSize),
 	)
-	if err := f.Validate(); err != nil {
+	if err = f.Validate(); err != nil {
 		return nil, err
 	}
 
@@ -254,4 +330,83 @@ func (svc *uploaderDomainService) MultipartUploadStatus(
 	}
 
 	return parts, mu.Path, nil
+}
+
+func (svc *uploaderDomainService) PrepareDirectUpload(
+	ctx context.Context,
+	filename string,
+	fileSize int64,
+	mode model.DirectUploadMode,
+) (*model.DirectUpload, error) {
+	if strings.TrimSpace(filename) == "" {
+		return nil, errors.ErrFileNameEmpty
+	}
+	if mode == "" {
+		mode = model.DirectUploadModePut
+	}
+	if mode != model.DirectUploadModePut && mode != model.DirectUploadModePost {
+		return nil, errors.ErrDirectUploadInitFailed
+	}
+
+	ext := model.ExtractExtension(filename)
+	mimeType := svc.storage.InferContentType(filename, "")
+	if err := svc.checkFileAllow(ext, mimeType, fileSize); err != nil {
+		return nil, err
+	}
+
+	exists, err := svc.fileRepository.CheckFileNameExists(ctx, filename, uuid.Nil)
+	if err != nil {
+		return nil, errors.ErrFileCheckFailed.Wrap(err)
+	}
+	if exists {
+		return nil, errors.ErrFileNameExists
+	}
+
+	filePath, err := svc.generateFilePath(ext)
+	if err != nil {
+		return nil, errors.ErrDirectUploadInitFailed.Wrap(err)
+	}
+
+	ticketID := uuid.NewString()
+	expiresAt := time.Now().Add(svc.policy.DirectUploadTicketTTL())
+	return model.NewDirectUpload(
+		ticketID,
+		filename,
+		filePath,
+		uint64(fileSize),
+		mimeType,
+		ext,
+		mode,
+		expiresAt,
+	), nil
+}
+
+func (svc *uploaderDomainService) ValidateConfirmedDirectUpload(
+	_ context.Context,
+	du *model.DirectUpload,
+	meta *filePort.ObjectMeta,
+) (*model.File, error) {
+	if du == nil || meta == nil {
+		return nil, errors.ErrDirectUploadConfirmFailed
+	}
+	mimeType := du.MimeType
+	if mimeType == "" || mimeType == "application/octet-stream" {
+		if meta.ContentType != "" {
+			mimeType = meta.ContentType
+		}
+	}
+	if err := svc.checkFileAllow(du.Ext, mimeType, meta.Size); err != nil {
+		return nil, err
+	}
+	f := model.NewFile(
+		du.FileName,
+		du.Ext,
+		du.Path,
+		mimeType,
+		uint64(meta.Size),
+	)
+	if err := f.Validate(); err != nil {
+		return nil, err
+	}
+	return f, nil
 }

@@ -20,8 +20,12 @@ type interruptedInit struct {
 	cancel context.CancelFunc
 }
 
-func (i interruptedInit) InitMultipartUpload(context.Context, string, int64) (string, string, error) {
-	return "upload-id", "file-path", nil
+func (i interruptedInit) InitMultipartUpload(
+	_ context.Context,
+	filename string,
+	size int64,
+) (*model.MultipartUpload, error) {
+	return model.NewMultipartUpload(filename, "file-path", uint64(size), "text/plain", ".txt", "upload-id"), nil
 }
 
 func (i interruptedInit) CreateMultipartUpload(ctx context.Context, _ *model.MultipartUpload) error {
@@ -33,8 +37,6 @@ type abortProbe struct {
 	port.FileStorage
 	abort func(context.Context, string, string) error
 }
-
-func (p abortProbe) TypeByExtension(string) string { return "text/plain" }
 
 func (p abortProbe) AbortMultipartUpload(ctx context.Context, path, id string) error {
 	return p.abort(ctx, path, id)
@@ -59,7 +61,10 @@ func TestInterruptedMultipartInitAttemptsBoundedCleanup(t *testing.T) {
 		nil,
 		nil,
 		init,
+		nil,
 		storage,
+		nil,
+		nil,
 	)
 	_, err := app.InitMultipartUpload(ctx, "file.txt", 1)
 	require.ErrorIs(t, err, context.Canceled)

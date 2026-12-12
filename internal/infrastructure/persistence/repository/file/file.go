@@ -2,10 +2,10 @@ package file
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/google/uuid"
-	"github.com/pkg/errors"
 	"gorm.io/gorm"
 
 	"github.com/goairix/app/internal/domain/file/model"
@@ -14,21 +14,16 @@ import (
 	"github.com/goairix/app/internal/infrastructure/persistence/entity/file"
 	"github.com/goairix/app/internal/infrastructure/persistence/repository"
 	"github.com/goairix/app/internal/infrastructure/persistence/transactions"
-	"github.com/goairix/app/internal/infrastructure/pkg/storage"
 )
 
 type fileRepository struct {
-	storage           *storage.Storage // resolves public URLs with this service’s configured driver
 	baseTraceSpanName string
 	txManager         transactions.TransactionManager
 }
 
-func NewFileRepository(
-	txManager transactions.TransactionManager,
-	st *storage.Storage,
-) fileDomainRepository.FileRepository {
+// NewFileRepository 创建文件仓储实现（仅持久化纯逻辑路径，不耦合存储 URL 解析）。
+func NewFileRepository(txManager transactions.TransactionManager) fileDomainRepository.FileRepository {
 	return &fileRepository{
-		storage:           st,
 		baseTraceSpanName: "infrastructure.persistence.repository.file.FileRepository",
 		txManager:         txManager,
 	}
@@ -40,11 +35,10 @@ func (repo *fileRepository) FindList(
 ) ([]model.File, int64, error) {
 	tx := repo.txManager.GetTx(ctx)
 
-	// 构建查询条件
 	db := tx.Model(&file.File{})
 
 	if query.MediaType > 0 {
-		db = db.Where("media_type=?", query.MediaType)
+		db = db.Where("media_type = ?", query.MediaType)
 	}
 
 	if query.Keyword != "" {
@@ -59,7 +53,6 @@ func (repo *fileRepository) FindList(
 		db = db.Where("created_at <= ?", query.EndTime)
 	}
 
-	// 获取总数
 	var total int64
 	if err := db.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -68,13 +61,16 @@ func (repo *fileRepository) FindList(
 		return []model.File{}, 0, nil
 	}
 
-	// 排序
-	if query.OrderBy != "" {
-		orderType := "asc"
-		if strings.ToLower(query.OrderType) == "desc" {
-			orderType = "desc"
+	// 白名单校验排序字段，避免非法列名注入。
+	orderCol := allowedFileOrderColumn(query.OrderBy)
+	if orderCol != "" {
+		orderType := "desc"
+		if strings.EqualFold(query.OrderType, "asc") {
+			orderType = "asc"
 		}
-		db = db.Order(query.OrderBy + " " + orderType)
+		db = db.Order(orderCol + " " + orderType)
+	} else {
+		db = db.Order("created_at desc")
 	}
 
 	// 分页（强制默认与最大页大小，避免无 LIMIT 全表加载）
@@ -94,25 +90,36 @@ func (repo *fileRepository) FindList(
 	}
 	db = db.Offset(offset).Limit(pageSize)
 
-	// 查询数据
 	var files []file.File
 	if err := db.Find(&files).Error; err != nil {
 		return nil, 0, err
 	}
 
-	// 转换为领域模型
-	return repo.fileListFromModel(ctx, files), total, nil
+	return repo.fileListFromModel(files), total, nil
+}
+
+func allowedFileOrderColumn(column string) string {
+	switch strings.ToLower(strings.TrimSpace(column)) {
+	case "created_at", "size", "name", "media_type":
+		return strings.ToLower(strings.TrimSpace(column))
+	default:
+		return ""
+	}
 }
 
 func (repo *fileRepository) FindByID(ctx context.Context, id uuid.UUID) (*model.File, error) {
 	tx := repo.txManager.GetTx(ctx)
 
 	var f file.File
-	if err := tx.Where("id = ?", id).First(&f).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	err := tx.Where("id = ?", id).First(&f).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
 		return nil, err
 	}
 
-	return repo.fileFromModel(ctx, f), nil
+	return repo.fileFromModel(f), nil
 }
 
 func (repo *fileRepository) FindListByIds(ctx context.Context, ids []uuid.UUID) ([]model.File, error) {
@@ -126,7 +133,7 @@ func (repo *fileRepository) FindListByIds(ctx context.Context, ids []uuid.UUID) 
 		return nil, err
 	}
 
-	return repo.fileListFromModel(ctx, files), nil
+	return repo.fileListFromModel(files), nil
 }
 
 func (repo *fileRepository) Save(ctx context.Context, f *model.File) error {
@@ -153,7 +160,6 @@ func (repo *fileRepository) Save(ctx context.Context, f *model.File) error {
 		f.ID = dataModel.ID
 		f.CreatedAt = dataModel.CreatedAt.Time
 	} else {
-		// 更新文件信息
 		return tx.Model(&file.File{}).Where("id = ?", f.ID).Updates(&dataModel).Error
 	}
 
@@ -162,8 +168,6 @@ func (repo *fileRepository) Save(ctx context.Context, f *model.File) error {
 
 func (repo *fileRepository) Delete(ctx context.Context, id uuid.UUID) error {
 	tx := repo.txManager.GetTx(ctx)
-
-	// 删除文件记录
 	return tx.WithContext(ctx).Where("id = ?", id).Delete(&file.File{}).Error
 }
 
@@ -172,21 +176,20 @@ func (repo *fileRepository) BatchDelete(ctx context.Context, ids []uuid.UUID) er
 		return nil
 	}
 	tx := repo.txManager.GetTx(ctx)
-	// 删除文件记录
 	return tx.Where("id IN ?", ids).Delete(&file.File{}).Error
 }
 
-func (repo *fileRepository) CheckFileNameExists(ctx context.Context, name string, excludeId uuid.UUID) (bool, error) {
+func (repo *fileRepository) CheckFileNameExists(_ context.Context, _ string, _ uuid.UUID) (bool, error) {
 	return false, nil
 }
 
-func (repo *fileRepository) fileFromModel(ctx context.Context, m file.File) *model.File {
+func (repo *fileRepository) fileFromModel(m file.File) *model.File {
 	return &model.File{
 		ID:        m.ID,
 		MediaType: valueobject.MediaType(m.MediaType),
 		Name:      valueobject.FileName(m.Name),
 		NameIndex: m.NameIndex,
-		Path:      repo.storage.FullUrl(ctx, m.Path),
+		Path:      m.Path,
 		Size:      m.Size,
 		Ext:       m.Ext,
 		MimeType:  m.MimeType,
@@ -195,10 +198,10 @@ func (repo *fileRepository) fileFromModel(ctx context.Context, m file.File) *mod
 	}
 }
 
-func (repo *fileRepository) fileListFromModel(ctx context.Context, files []file.File) []model.File {
+func (repo *fileRepository) fileListFromModel(files []file.File) []model.File {
 	result := make([]model.File, len(files))
 	for i, m := range files {
-		result[i] = *repo.fileFromModel(ctx, m)
+		result[i] = *repo.fileFromModel(m)
 	}
 	return result
 }

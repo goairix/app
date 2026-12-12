@@ -14,8 +14,8 @@ type File struct {
 	Name      string `gorm:"type:varchar(150);index:file_name_idx;not null;default:'';comment:文件名称" json:"name"`
 	Path      string `gorm:"type:varchar(255);not null;default:'';comment:文件路径" json:"path"`
 	Size      uint64 `gorm:"type:bigint;not null;default:0;comment:文件大小(字节)" json:"size"`
-	Ext       string `gorm:"type:varchar(10);not null;default:'';comment:文件扩展名" json:"ext"`
-	MimeType  string `gorm:"type:varchar(50);not null;default:'';comment:文件MIME类型" json:"mime_type"`
+	Ext       string `gorm:"type:varchar(20);not null;default:'';comment:文件扩展名" json:"ext"`
+	MimeType  string `gorm:"type:varchar(100);not null;default:'';comment:文件MIME类型" json:"mime_type"`
 	Status    uint8  `gorm:"not null;default:1;comment:文件状态 1-正常" json:"status"`
 	model.Time
 }
@@ -31,8 +31,8 @@ type MultipartUpload struct {
 	FileName string `gorm:"type:varchar(255);not null;default:'';comment:文件名" json:"file_name"`
 	Path     string `gorm:"type:varchar(255);not null;comment:文件存储路径" json:"path"`
 	Size     uint64 `gorm:"type:bigint;not null;default:0;comment:文件大小(字节)" json:"size"`
-	MimeType string `gorm:"type:varchar(50);not null;default:'';comment:mime类型" json:"mime_type"`
-	Ext      string `gorm:"type:varchar(10);not null;default:'';comment:文件扩展名" json:"ext"`
+	MimeType string `gorm:"type:varchar(100);not null;default:'';comment:mime类型" json:"mime_type"`
+	Ext      string `gorm:"type:varchar(20);not null;default:'';comment:文件扩展名" json:"ext"`
 	// NULL grants older sessions one grace period.
 	ExpiresAt *time.Time `gorm:"index:file_mu_expiry_idx,priority:2;comment:上传租约到期时间"`
 	Status    uint8      `gorm:"index:file_mu_expiry_idx,priority:1;not null;default:1;comment:状态 1-进行中 2-已完成 3-已取消" json:"status"`
@@ -41,4 +41,23 @@ type MultipartUpload struct {
 
 func (MultipartUpload) TableName() string {
 	return "files_multipart_uploads"
+}
+
+// DirectUpload 客户端直传待确认会话记录
+type DirectUpload struct {
+	model.DistributedPrimaryKeyID
+	TicketID  string    `gorm:"type:varchar(100);index:file_du_ticket_idx,unique;not null;default:'';comment:直传凭证ID" json:"ticket_id"`
+	FileName  string    `gorm:"type:varchar(255);not null;default:'';comment:文件名" json:"file_name"`
+	Path      string    `gorm:"type:varchar(255);not null;comment:文件逻辑存储路径" json:"path"`
+	Size      uint64    `gorm:"type:bigint;not null;default:0;comment:预期文件大小(字节)" json:"size"`
+	MimeType  string    `gorm:"type:varchar(100);not null;default:'';comment:MIME类型" json:"mime_type"`
+	Ext       string    `gorm:"type:varchar(20);not null;default:'';comment:文件扩展名" json:"ext"`
+	Mode      string    `gorm:"type:varchar(16);not null;default:'put';comment:直传模式 put/post" json:"mode"`
+	ExpiresAt time.Time `gorm:"index:file_du_expiry_idx,priority:2;not null;comment:凭证到期时间" json:"expires_at"`
+	Status    uint8     `gorm:"index:file_du_expiry_idx,priority:1;not null;default:1;comment:状态 1-待确认 2-已确认 3-已取消" json:"status"`
+	model.Time
+}
+
+func (DirectUpload) TableName() string {
+	return "files_direct_uploads"
 }

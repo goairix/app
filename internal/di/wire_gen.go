@@ -51,7 +51,7 @@ func initApp(ctx context.Context, cfg *config.Config, targets []string, owner *l
 	if err != nil {
 		return nil, err
 	}
-	storage, err := provideStorage(cfg, diRequirements, diRedisRoles)
+	storage, err := provideStorage(cfg, diRequirements, diRedisRoles, owner)
 	if err != nil {
 		return nil, err
 	}
@@ -68,21 +68,25 @@ func initApp(ctx context.Context, cfg *config.Config, targets []string, owner *l
 	weChatLogin := modules.ProvideWeChatLogin(cfg, redisClient)
 	passportApplicationService := service2.NewPassportApplicationService(userRepository, userDomainService, adminRepository, avatarPaths, weChatLogin)
 	passportHandler := passport.NewPassportHandler(passportApplicationService)
-	fileRepository := file.NewFileRepository(transactionManager, storage)
-	fileStorage := provider.ProvideFileStoragePort(storage)
+	fileRepository := file.NewFileRepository(transactionManager)
+	fileDomainService := decorator.NewFileDomainServiceWithTracing(fileRepository)
+	portTransactionManager := provider.ProvideTransactionManagerPort(transactionManager)
+	storageAdapter := provider.ProvideFileStorageAdapter(storage)
+	fileStorage := provider.ProvideFileStoragePort(storageAdapter)
+	fileApplicationService := service3.NewFileApplicationService(fileDomainService, portTransactionManager, fileStorage)
+	fileHandler := file2.NewFileHandler(fileApplicationService)
 	filePolicy := provider.ProvideFilePolicyPort(cfg)
 	uploaderDomainService := decorator.NewUploaderDomainServiceWithTracing(fileRepository, fileStorage, filePolicy)
 	bus := provider.ProvideEventBus(client)
 	eventPublisher := provider.ProvideEventPublisherPort(bus)
-	portTransactionManager := provider.ProvideTransactionManagerPort(transactionManager)
 	uploaderRepository := file.NewUploaderRepository(transactionManager)
-	uploaderApplicationService := service3.NewUploaderApplicationService(uploaderDomainService, eventPublisher, portTransactionManager, fileRepository, uploaderRepository, fileStorage)
-	uploaderHandler := file2.NewUploaderHandler(uploaderApplicationService)
-	handlerRegistry := http.NewHandlerRegistry(passportHandler, uploaderHandler)
-	server := provideHTTPServer(cfg, handlerRegistry)
+	directUploadRepository := file.NewDirectUploadRepository(transactionManager)
+	directUploadStorage := provider.ProvideDirectUploadStoragePort(storageAdapter)
+	uploaderApplicationService := service3.NewUploaderApplicationService(uploaderDomainService, eventPublisher, portTransactionManager, fileRepository, uploaderRepository, directUploadRepository, fileStorage, directUploadStorage, filePolicy)
+	uploaderHandler := file2.NewUploaderHandler(uploaderApplicationService, filePolicy)
+	handlerRegistry := http.NewHandlerRegistry(passportHandler, fileHandler, uploaderHandler)
+	server := provideHTTPServer(cfg, handlerRegistry, storage)
 	healthServer := provideHealthServer(cfg)
-	fileDomainService := decorator.NewFileDomainServiceWithTracing(fileRepository)
-	fileApplicationService := service3.NewFileApplicationService(fileDomainService)
 	fileService := service4.NewFileService(fileApplicationService)
 	serviceRegistry := grpc.NewServiceRegistry(fileService)
 	grpcServer := provideGRPCServer(cfg, serviceRegistry)

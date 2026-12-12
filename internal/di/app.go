@@ -235,6 +235,10 @@ func pendingConfigFields(startup, next reflect.Value, prefix string, pending *[]
 			// Request-time consumers read these exclusively through config.Current().
 			continue
 		}
+		if path == "file" || strings.HasPrefix(path, "file.") {
+			// PolicyAdapter reads file policy and direct upload TTL via config.Current().
+			continue
+		}
 		if old.Kind() == reflect.Struct {
 			pendingConfigFields(old, updated, path+".", pending)
 		} else {

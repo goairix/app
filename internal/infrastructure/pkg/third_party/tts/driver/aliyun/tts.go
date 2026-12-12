@@ -10,6 +10,7 @@ import (
 	"time"
 
 	nls "github.com/aliyun/alibabacloud-nls-go-sdk"
+	"github.com/goairix/fs/v2"
 	"github.com/pkg/errors"
 
 	"github.com/goairix/app/internal/infrastructure/pkg/storage"
@@ -318,21 +319,29 @@ func (tts *TTS) convertWithVoiceFormat(ctx context.Context, text, voice, format 
 	speech := &driver.Speech{}
 	var convertErr error
 
-	uploader := tts.storage.FileSystem().Uploader()
-
 	tts.WaitContext(ctx, ch, func(reader io.Reader) {
 		path, genErr := helper.GenerateFilePath(".wav")
 		if genErr != nil {
 			convertErr = genErr
 			return
 		}
-		if uploadErr := uploader.Upload(ctx, path, reader); uploadErr != nil {
+		if uploadErr := fs.Upload(
+			ctx,
+			tts.storage.FS(),
+			path,
+			reader,
+			fs.WithContentType("audio/wav"),
+		); uploadErr != nil {
 			convertErr = uploadErr
 			return
 		}
 
 		speech.Format = format
-		speech.AudioURL = tts.storage.FullUrl(ctx, path)
+		if audioURL, urlErr := tts.storage.URL(ctx, path); urlErr == nil {
+			speech.AudioURL = audioURL
+		} else {
+			speech.AudioURL = path
+		}
 		speech.Duration = 0
 	}, func(err error) {
 		convertErr = err

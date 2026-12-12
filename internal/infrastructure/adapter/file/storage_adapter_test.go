@@ -1,33 +1,79 @@
 package file
 
 import (
-	"errors"
-	"fmt"
+	"io"
+	"strings"
 	"testing"
+	"time"
 
-	"github.com/aliyun/aliyun-oss-go-sdk/oss"
-	"github.com/aws/smithy-go"
-	"github.com/huaweicloud/huaweicloud-sdk-go-obs/obs"
-	"github.com/minio/minio-go/v7"
+	"github.com/goairix/fs/v2/memfs"
 	"github.com/stretchr/testify/require"
-	cos "github.com/tencentyun/cos-go-sdk-v5"
+
+	fileErrors "github.com/goairix/app/internal/domain/file/errors"
+	domainModel "github.com/goairix/app/internal/domain/file/model"
+	domainPort "github.com/goairix/app/internal/domain/file/port"
+	infraStorage "github.com/goairix/app/internal/infrastructure/pkg/storage"
 )
 
-// A retry after the SQL commit failed may find that the first abort already succeeded.
-func TestRepeatedCloudAbort(t *testing.T) {
-	for _, err := range []error{
-		oss.ServiceError{Code: "NoSuchUpload"}, &smithy.GenericAPIError{Code: "NoSuchUpload"},
-		obs.ObsError{Code: "NoSuchUpload"}, minio.ErrorResponse{Code: "NoSuchUpload"},
-		&cos.ErrorResponse{Code: "NoSuchUpload"},
-	} {
-		require.True(t, uploadAlreadyAborted(err))
-	}
-	missing := fmt.Errorf("abort: %w", minio.ErrorResponse{Code: "NoSuchUpload"})
-	outage := errors.New("storage unavailable")
-	require.True(t, uploadAlreadyAborted(missing))
-	require.False(t, uploadAlreadyAborted(fmt.Errorf("abort: %w", errors.Join(missing, outage))))
-	require.True(t, uploadAlreadyAborted(&cos.RetryError{Errs: []error{outage, missing}}))
-	require.False(t, uploadAlreadyAborted(&cos.RetryError{Errs: []error{missing, outage}}))
-	require.False(t, uploadAlreadyAborted(errors.New("NoSuchUpload in a proxy message")))
-	require.False(t, uploadAlreadyAborted(fmt.Errorf("bucket: %w", minio.ErrorResponse{Code: "NoSuchBucket"})))
+func TestStorageAdapterRoundTripAndCapabilities(t *testing.T) {
+	mem := memfs.New(memfs.WithBaseURL("https://cdn.example.com"))
+	st := infraStorage.New("memory", mem, infraStorage.WithCDNDomain("https://cdn.example.com"))
+	t.Cleanup(func() { require.NoError(t, st.Close()) })
+	adapter := NewFileStorageAdapter(st)
+
+	ctx := t.Context()
+	require.Equal(t, "image/png", adapter.InferContentType("a.png", ""))
+	require.NoError(t, adapter.Upload(ctx, "docs/a.txt", strings.NewReader("hello world"), 11, "text/plain"))
+
+	meta, err := adapter.Stat(ctx, "docs/a.txt")
+	require.NoError(t, err)
+	require.Equal(t, int64(11), meta.Size)
+
+	rc, err := adapter.Open(ctx, "docs/a.txt", &domainModel.ByteRange{Offset: 6, Length: 5})
+	require.NoError(t, err)
+	body, err := io.ReadAll(rc)
+	require.NoError(t, rc.Close())
+	require.NoError(t, err)
+	require.Equal(t, "world", string(body))
+
+	_, err = adapter.Open(ctx, "docs/a.txt", &domainModel.ByteRange{Offset: 100, Length: 1})
+	require.ErrorIs(t, err, fileErrors.ErrFileInvalidRange)
+
+	_, err = adapter.Stat(ctx, "docs/missing.txt")
+	require.ErrorIs(t, err, fileErrors.ErrFileNotFound)
+
+	accessURL, err := adapter.AccessURL(ctx, "docs/a.txt", 5*time.Minute)
+	require.NoError(t, err)
+	require.Equal(t, "https://cdn.example.com/docs/a.txt", accessURL)
+
+	parsed, err := adapter.ParsePath(accessURL)
+	require.NoError(t, err)
+	require.Equal(t, "docs/a.txt", parsed)
+
+	// Direct upload capabilities on memfs.
+	require.True(t, adapter.SupportsDirectUpload(domainModel.DirectUploadModePut))
+	require.True(t, adapter.SupportsDirectUpload(domainModel.DirectUploadModePost))
+
+	putURL, err := adapter.SignPutURL(ctx, "direct/a.txt", "text/plain", 5*time.Minute)
+	require.NoError(t, err)
+	require.Contains(t, putURL, "direct/a.txt")
+
+	policy, err := adapter.SignPostPolicy(ctx, domainPort.PostPolicyRequest{
+		Path:        "direct/b.txt",
+		ContentType: "text/plain",
+		MinSize:     1,
+		MaxSize:     1024,
+		Expires:     5 * time.Minute,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "POST", policy.Method)
+
+	// Repeated abort on non-existent upload ID is idempotent.
+	require.NoError(t, adapter.AbortMultipartUpload(ctx, "docs/a.txt", "missing-upload-id"))
+
+	// Batch delete removes object.
+	require.NoError(t, adapter.DeleteBatch(ctx, []string{"docs/a.txt"}))
+	exists, err := st.FS().Exists(ctx, "docs/a.txt")
+	require.NoError(t, err)
+	require.False(t, exists)
 }

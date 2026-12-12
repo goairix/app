@@ -22,11 +22,23 @@ func RegisterRouter(router *gin.Engine, registry *http.HandlerRegistry) {
 
 		file := api.Group("file")
 		{
-			file.POST("upload", registry.UploaderHandler.UploadFile)
-			file.POST("upload/multipart/init", jsonLimit, registry.UploaderHandler.InitMultipartUpload)
-			file.POST("upload/multipart/part", registry.UploaderHandler.UploadPart)
-			file.POST("upload/multipart/complete", jsonLimit, registry.UploaderHandler.CompleteMultipartUpload)
-			file.POST("upload/multipart/status", jsonLimit, registry.UploaderHandler.MultipartUploadStatus)
+			if registry.FileHandler != nil {
+				file.GET("", registry.FileHandler.List)
+				file.GET(":id", registry.FileHandler.Info)
+				file.GET(":id/download", registry.FileHandler.Download)
+				file.DELETE(":id", registry.FileHandler.Delete)
+				file.POST("delete", jsonLimit, registry.FileHandler.BatchDelete)
+			}
+			if registry.UploaderHandler != nil {
+				file.POST("upload", registry.UploaderHandler.UploadFile)
+				file.POST("upload/multipart/init", jsonLimit, registry.UploaderHandler.InitMultipartUpload)
+				file.POST("upload/multipart/part", registry.UploaderHandler.UploadPart)
+				file.POST("upload/multipart/complete", jsonLimit, registry.UploaderHandler.CompleteMultipartUpload)
+				file.POST("upload/multipart/abort", jsonLimit, registry.UploaderHandler.AbortMultipartUpload)
+				file.POST("upload/multipart/status", jsonLimit, registry.UploaderHandler.MultipartUploadStatus)
+				file.POST("upload/direct/init", jsonLimit, registry.UploaderHandler.InitDirectUpload)
+				file.POST("upload/direct/confirm", jsonLimit, registry.UploaderHandler.ConfirmDirectUpload)
+			}
 		}
 	}
 

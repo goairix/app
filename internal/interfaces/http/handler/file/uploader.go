@@ -10,7 +10,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/goairix/app/internal/application/file/dto/command"
 	"github.com/goairix/app/internal/application/file/service"
+	fileModel "github.com/goairix/app/internal/domain/file/model"
+	filePort "github.com/goairix/app/internal/domain/file/port"
 	"github.com/goairix/app/internal/infrastructure/config"
 	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 	fileReq "github.com/goairix/app/internal/interfaces/http/dto/request/file"
@@ -18,17 +21,22 @@ import (
 	"github.com/goairix/app/internal/interfaces/http/validator"
 )
 
-// UploaderHandler 文件上传
+// UploaderHandler 文件上传控制器。
 type UploaderHandler struct {
 	baseTraceSpanName string
 	uploaderService   service.UploaderApplicationService
+	policy            filePort.FilePolicy
 }
 
-// NewUploaderHandler 创建文件上传控制器
-func NewUploaderHandler(uploaderService service.UploaderApplicationService) *UploaderHandler {
+// NewUploaderHandler 创建文件上传控制器。
+func NewUploaderHandler(
+	uploaderService service.UploaderApplicationService,
+	policy filePort.FilePolicy,
+) *UploaderHandler {
 	return &UploaderHandler{
 		baseTraceSpanName: "interfaces.http.handler.file.UploaderHandler",
 		uploaderService:   uploaderService,
+		policy:            policy,
 	}
 }
 
@@ -37,6 +45,22 @@ const (
 	maxPartBytes int64 = 16 << 20
 	formOverhead int64 = 1 << 20
 )
+
+func (c *UploaderHandler) maxFileBytes() int64 {
+	if c.policy != nil {
+		if limit := c.policy.MaxUploadSize(); limit > 0 {
+			return limit
+		}
+	}
+	defaults := config.DefaultFilePolicyConfig()
+	return max(
+		defaults.Image.MaxSize,
+		defaults.Audio.MaxSize,
+		defaults.Video.MaxSize,
+		defaults.Document.MaxSize,
+		defaults.Compressed.MaxSize,
+	)
+}
 
 // uploadForm limits the stream before parsing any fields, including for chunked uploads.
 // Callers must invoke the returned cleanup function so temporary files created by
@@ -87,21 +111,25 @@ func (c *UploaderHandler) UploadFile(ctx *gin.Context) {
 	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), c.baseTraceSpanName+".UploadFile")
 	defer span.End()
 
-	policy := config.AmsFileAllow
-	maxSize := max(
-		policy.Image.AllowCapacitySize,
-		policy.Audio.AllowCapacitySize,
-		policy.Video.AllowCapacitySize,
-		policy.Document.AllowCapacitySize,
-		policy.Compressed.AllowCapacitySize,
-	)
-	header, cleanup := uploadForm(ctx, spanCtx, maxSize.ToInt())
+	header, cleanup := uploadForm(ctx, spanCtx, c.maxFileBytes())
 	defer cleanup()
 	if header == nil {
 		return
 	}
 
-	file, err := c.uploaderService.UploadFile(spanCtx, header)
+	src, err := header.Open()
+	if err != nil {
+		ctx.JSON(http.StatusOK, api.Fail(spanCtx, "文件读取失败", api.CodeFail))
+		return
+	}
+	defer func() { _ = src.Close() }()
+
+	file, err := c.uploaderService.UploadFile(spanCtx, command.UploadFileCommand{
+		Filename:    header.Filename,
+		Size:        header.Size,
+		ContentType: header.Header.Get("Content-Type"),
+		Body:        src,
+	})
 	if err != nil {
 		ctx.JSON(http.StatusOK, api.Fail(spanCtx, err.Error(), api.CodeFail))
 		return
@@ -148,18 +176,25 @@ func (c *UploaderHandler) UploadPart(ctx *gin.Context) {
 	}
 
 	partNumber, err := strconv.Atoi(partNumberStr)
-	if err != nil {
+	if err != nil || partNumber < 1 {
 		ctx.JSON(http.StatusOK, api.Fail(spanCtx, "分片编号格式错误", api.CodeFail))
 		return
 	}
 
-	res, err := c.uploaderService.UploadPart(
-		spanCtx,
-		filePath,
-		uploadID,
-		partNumber,
-		header,
-	)
+	src, err := header.Open()
+	if err != nil {
+		ctx.JSON(http.StatusOK, api.Fail(spanCtx, "文件分片读取失败", api.CodeFail))
+		return
+	}
+	defer func() { _ = src.Close() }()
+
+	res, err := c.uploaderService.UploadPart(spanCtx, command.UploadPartCommand{
+		Path:       filePath,
+		UploadID:   uploadID,
+		PartNumber: partNumber,
+		Size:       header.Size,
+		Body:       src,
+	})
 	if err != nil {
 		ctx.JSON(http.StatusOK, api.Fail(spanCtx, err.Error(), api.CodeFail))
 		return
@@ -191,6 +226,24 @@ func (c *UploaderHandler) CompleteMultipartUpload(ctx *gin.Context) {
 	ctx.JSON(http.StatusOK, api.Success(spanCtx, file))
 }
 
+// AbortMultipartUpload 主动取消分片上传
+func (c *UploaderHandler) AbortMultipartUpload(ctx *gin.Context) {
+	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), c.baseTraceSpanName+".AbortMultipartUpload")
+	defer span.End()
+
+	var req fileReq.AbortMultipartUploadReq
+	if !validator.BindJSON(ctx, spanCtx, &req) {
+		return
+	}
+
+	if err := c.uploaderService.AbortMultipartUpload(spanCtx, req.UploadID); err != nil {
+		ctx.JSON(http.StatusOK, api.Fail(spanCtx, err.Error(), api.CodeFail))
+		return
+	}
+
+	ctx.JSON(http.StatusOK, api.Success[any](spanCtx, nil))
+}
+
 // MultipartUploadStatus 查询分片上传状态
 func (c *UploaderHandler) MultipartUploadStatus(ctx *gin.Context) {
 	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), c.baseTraceSpanName+".MultipartUploadStatus")
@@ -202,6 +255,48 @@ func (c *UploaderHandler) MultipartUploadStatus(ctx *gin.Context) {
 	}
 
 	res, err := c.uploaderService.MultipartUploadStatus(spanCtx, req.UploadID)
+	if err != nil {
+		ctx.JSON(http.StatusOK, api.Fail(spanCtx, err.Error(), api.CodeFail))
+		return
+	}
+
+	ctx.JSON(http.StatusOK, api.Success(spanCtx, res))
+}
+
+// InitDirectUpload 签发客户端直传凭证（PUT 预签名 / POST Policy 表单直传）
+func (c *UploaderHandler) InitDirectUpload(ctx *gin.Context) {
+	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), c.baseTraceSpanName+".InitDirectUpload")
+	defer span.End()
+
+	var req fileReq.InitDirectUploadReq
+	if !validator.BindJSON(ctx, spanCtx, &req) {
+		return
+	}
+
+	res, err := c.uploaderService.InitDirectUpload(spanCtx, command.InitDirectUploadCommand{
+		Filename: req.Filename,
+		FileSize: req.FileSize,
+		Mode:     fileModel.DirectUploadMode(req.Mode),
+	})
+	if err != nil {
+		ctx.JSON(http.StatusOK, api.Fail(spanCtx, err.Error(), api.CodeFail))
+		return
+	}
+
+	ctx.JSON(http.StatusOK, api.Success(spanCtx, res))
+}
+
+// ConfirmDirectUpload 确认客户端直传结果并持久化文件记录
+func (c *UploaderHandler) ConfirmDirectUpload(ctx *gin.Context) {
+	spanCtx, span := trace.Tracer().Start(ctx.Request.Context(), c.baseTraceSpanName+".ConfirmDirectUpload")
+	defer span.End()
+
+	var req fileReq.ConfirmDirectUploadReq
+	if !validator.BindJSON(ctx, spanCtx, &req) {
+		return
+	}
+
+	res, err := c.uploaderService.ConfirmDirectUpload(spanCtx, req.TicketID)
 	if err != nil {
 		ctx.JSON(http.StatusOK, api.Fail(spanCtx, err.Error(), api.CodeFail))
 		return

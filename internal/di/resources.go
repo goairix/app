@@ -113,7 +113,12 @@ func provideQueue(ctx context.Context, cfg *config.Config, req requirements, own
 	return queue, nil
 }
 
-func provideStorage(cfg *config.Config, req requirements, clients redisRoles) (*storage.Storage, error) {
+func provideStorage(
+	cfg *config.Config,
+	req requirements,
+	clients redisRoles,
+	owner *lifetime,
+) (*storage.Storage, error) {
 	if !req.storage {
 		return nil, nil
 	}
@@ -121,6 +126,7 @@ func provideStorage(cfg *config.Config, req requirements, clients redisRoles) (*
 	if err != nil {
 		return nil, fmt.Errorf("storage: %w", err)
 	}
+	owner.own(st.Close)
 	return st, nil
 }
 
@@ -136,11 +142,15 @@ func provideGRPCClients(cfg *config.Config, req requirements, owner *lifetime) (
 	return clients, nil
 }
 
-func provideHTTPServer(cfg *config.Config, routes *HTTP.HandlerRegistry) *http.Server {
+func provideHTTPServer(
+	cfg *config.Config,
+	routes *HTTP.HandlerRegistry,
+	st *storage.Storage,
+) *http.Server {
 	if !cfg.Server.HTTP.Enabled {
 		return nil
 	}
-	return http.NewServer(cfg, routes)
+	return http.NewServer(cfg, routes, st)
 }
 
 func provideHealthServer(cfg *config.Config) *health.Server {

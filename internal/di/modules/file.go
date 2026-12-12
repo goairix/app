@@ -14,8 +14,10 @@ import (
 
 // FileModuleSet 文件模块依赖注入聚合
 var FileModuleSet = wire.NewSet(
-	// 文件上传所需的存储、策略、事务和事件端口
+	// 文件上传所需的存储、直传、策略、事务和事件端口
+	provider.ProvideFileStorageAdapter,
 	provider.ProvideFileStoragePort,
+	provider.ProvideDirectUploadStoragePort,
 	provider.ProvideFilePolicyPort,
 	provider.ProvideEventBus,
 	provider.ProvideEventPublisherPort,
@@ -24,6 +26,7 @@ var FileModuleSet = wire.NewSet(
 	// 仓储层
 	fileRepository.NewFileRepository,
 	fileRepository.NewUploaderRepository,
+	fileRepository.NewDirectUploadRepository,
 
 	// 领域层
 	fileDecorator.NewFileDomainServiceWithTracing,
@@ -40,5 +43,6 @@ var FileModuleSet = wire.NewSet(
 	fileGRPCService.NewFileService,
 
 	// http接口层
+	file.NewFileHandler,
 	file.NewUploaderHandler,
 )

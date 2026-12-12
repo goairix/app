@@ -17,7 +17,7 @@ import (
 )
 
 func TestUploadBodyLimits(t *testing.T) {
-	h := NewUploaderHandler(nil)
+	h := NewUploaderHandler(nil, nil)
 	for _, tc := range []struct {
 		name    string
 		handler gin.HandlerFunc
@@ -59,7 +59,7 @@ func TestPartBodyLimitOnChunkedForm(t *testing.T) {
 	req.Header.Set("Content-Type", w.FormDataContentType())
 	req.ContentLength = -1
 	engine := gin.New()
-	engine.POST("/", NewUploaderHandler(nil).UploadPart)
+	engine.POST("/", NewUploaderHandler(nil, nil).UploadPart)
 	rec := httptest.NewRecorder()
 	engine.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusRequestEntityTooLarge, rec.Code)
@@ -85,7 +85,7 @@ func TestUploadPartCleansTempFileEvenWhenRequestCloned(t *testing.T) {
 		c.Request = c.Request.WithContext(context.WithValue(c.Request.Context(), ctxKey{}, "traced"))
 		c.Next()
 	})
-	engine.POST("/", NewUploaderHandler(nil).UploadPart)
+	engine.POST("/", NewUploaderHandler(nil, nil).UploadPart)
 
 	req := httptest.NewRequest(http.MethodPost, "/", &body)
 	req.Header.Set("Content-Type", w.FormDataContentType())

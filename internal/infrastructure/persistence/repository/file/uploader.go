@@ -2,9 +2,9 @@ package file
 
 import (
 	"context"
+	"errors"
 	"time"
 
-	"github.com/pkg/errors"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -19,9 +19,18 @@ type uploaderRepository struct {
 	txManager         transactions.TransactionManager
 }
 
+// NewUploaderRepository 创建分片上传仓储。
 func NewUploaderRepository(txManager transactions.TransactionManager) repository.UploaderRepository {
 	return &uploaderRepository{
 		baseTraceSpanName: "infrastructure.persistence.repository.file.UploaderRepository",
+		txManager:         txManager,
+	}
+}
+
+// NewDirectUploadRepository 创建客户端直传会话仓储。
+func NewDirectUploadRepository(txManager transactions.TransactionManager) repository.DirectUploadRepository {
+	return &uploaderRepository{
+		baseTraceSpanName: "infrastructure.persistence.repository.file.DirectUploadRepository",
 		txManager:         txManager,
 	}
 }
@@ -43,8 +52,26 @@ func (repo *uploaderRepository) CreateMultipartUpload(ctx context.Context, mu *m
 		return err
 	}
 	mu.ID = dataModel.ID
+	mu.CreatedAt = dataModel.CreatedAt.Time
 
 	return nil
+}
+
+func (repo *uploaderRepository) FindPendingMultipartUpload(
+	ctx context.Context,
+	id string,
+) (*model.MultipartUpload, error) {
+	var mu file.MultipartUpload
+	err := repo.txManager.GetTx(ctx).
+		Where("upload_id = ? AND status = ?", id, model.MultipartPending).
+		Take(&mu).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return repo.multipartUploadFromModel(&mu), nil
 }
 
 func (repo *uploaderRepository) LockPendingMultipartUpload(
@@ -67,7 +94,7 @@ func (repo *uploaderRepository) LockPendingMultipartUpload(
 	if err != nil {
 		return nil, err
 	}
-	return repo.multipartUploadFormModel(&mu), nil
+	return repo.multipartUploadFromModel(&mu), nil
 }
 
 func (repo *uploaderRepository) CleanupCandidates(
@@ -97,7 +124,7 @@ func (repo *uploaderRepository) DeleteMultipartUpload(ctx context.Context, id st
 	return repo.txManager.GetTx(ctx).Where("upload_id = ?", id).Delete(&file.MultipartUpload{}).Error
 }
 
-func (repo *uploaderRepository) multipartUploadFormModel(mu *file.MultipartUpload) *model.MultipartUpload {
+func (repo *uploaderRepository) multipartUploadFromModel(mu *file.MultipartUpload) *model.MultipartUpload {
 	return &model.MultipartUpload{
 		ID:        mu.ID,
 		FileName:  mu.FileName,
@@ -110,4 +137,62 @@ func (repo *uploaderRepository) multipartUploadFormModel(mu *file.MultipartUploa
 		CreatedAt: mu.CreatedAt.Time,
 		ExpiresAt: mu.ExpiresAt,
 	}
+}
+
+func (repo *uploaderRepository) CreateDirectUpload(ctx context.Context, du *model.DirectUpload) error {
+	row := file.DirectUpload{
+		TicketID:  du.TicketID,
+		FileName:  du.FileName,
+		Path:      du.Path,
+		Size:      du.Size,
+		MimeType:  du.MimeType,
+		Ext:       du.Ext,
+		Mode:      string(du.Mode),
+		Status:    du.Status,
+		ExpiresAt: du.ExpiresAt,
+	}
+	tx := repo.txManager.GetTx(ctx)
+	if err := tx.Create(&row).Error; err != nil {
+		return err
+	}
+	du.ID = row.ID
+	du.CreatedAt = row.CreatedAt.Time
+	return nil
+}
+
+func (repo *uploaderRepository) LockPendingDirectUpload(
+	ctx context.Context,
+	ticketID string,
+) (*model.DirectUpload, error) {
+	var row file.DirectUpload
+	err := repo.txManager.GetTx(ctx).
+		Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("ticket_id = ? AND status = ?", ticketID, model.DirectUploadPending).
+		Take(&row).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &model.DirectUpload{
+		ID:        row.ID,
+		TicketID:  row.TicketID,
+		FileName:  row.FileName,
+		Path:      row.Path,
+		Size:      row.Size,
+		MimeType:  row.MimeType,
+		Ext:       row.Ext,
+		Mode:      model.DirectUploadMode(row.Mode),
+		Status:    row.Status,
+		ExpiresAt: row.ExpiresAt,
+		CreatedAt: row.CreatedAt.Time,
+	}, nil
+}
+
+func (repo *uploaderRepository) SaveDirectUploadState(ctx context.Context, du *model.DirectUpload) error {
+	return repo.txManager.GetTx(ctx).
+		Model(&file.DirectUpload{}).
+		Where("ticket_id = ?", du.TicketID).
+		Updates(map[string]any{"status": du.Status}).Error
 }

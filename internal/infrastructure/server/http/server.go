@@ -3,13 +3,17 @@ package http
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	goairixfs "github.com/goairix/fs/v2"
+	"github.com/goairix/fs/v2/driver/local"
 	"go.opentelemetry.io/otel"
 
 	"github.com/goairix/app/internal/infrastructure/config"
+	"github.com/goairix/app/internal/infrastructure/pkg/storage"
 	"github.com/goairix/app/internal/infrastructure/pkg/telemetry/trace"
 	"github.com/goairix/app/internal/infrastructure/server"
 	httpInterfaces "github.com/goairix/app/internal/interfaces/http"
@@ -23,15 +27,23 @@ type Server struct {
 	config          *config.Config
 	engine          *gin.Engine
 	handlerRegistry *httpInterfaces.HandlerRegistry
+	storage         *storage.Storage
+	ownedStaticFS   goairixfs.FS
 	httpServer      *http.Server
 	serving         *server.Serving
 }
 
-// NewServer 创建HTTP服务
-func NewServer(config *config.Config, handlerRegistry *httpInterfaces.HandlerRegistry) *Server {
+// NewServer 创建HTTP服务。
+// st 为可选的应用存储实例；开启本地静态服务时优先复用 st，避免重复打开沙箱句柄。
+func NewServer(
+	cfg *config.Config,
+	handlerRegistry *httpInterfaces.HandlerRegistry,
+	st *storage.Storage,
+) *Server {
 	return &Server{
-		config:          config,
+		config:          cfg,
 		handlerRegistry: handlerRegistry,
+		storage:         st,
 	}
 }
 
@@ -79,9 +91,8 @@ func (s *Server) Start() error {
 		engine.Use(middleware.Metrics())
 	}
 
-	storage := &s.config.Storage
-	if storage.Driver == "local" && storage.Local.StaticEnabled && (storage.Enabled == nil || *storage.Enabled) {
-		engine.Static("/uploads", storage.Local.Root())
+	if err := s.mountLocalStatic(engine); err != nil {
+		return err
 	}
 
 	// 注册路由
@@ -89,6 +100,7 @@ func (s *Server) Start() error {
 
 	listener, err := server.ListenTCP(s.Addr())
 	if err != nil {
+		s.closeOwnedStaticFS()
 		return err
 	}
 
@@ -105,11 +117,68 @@ func (s *Server) Start() error {
 	return nil
 }
 
+// mountLocalStatic 通过 fs/v2 的 ToIOFS 挂载本地静态文件服务：
+// 基于 os.Root 沙箱自动隐藏 .fs/ 内部目录、防符号链接逃逸，并禁止列举目录且支持 HTTP 206 Range。
+func (s *Server) mountLocalStatic(engine *gin.Engine) error {
+	stCfg := &s.config.Storage
+	if stCfg.Driver != "local" || !stCfg.Local.StaticEnabled || (stCfg.Enabled != nil && !*stCfg.Enabled) {
+		return nil
+	}
+
+	var fsys goairixfs.FS
+	if s.storage != nil && s.storage.FS() != nil {
+		fsys = s.storage.FS()
+	} else {
+		drv, err := local.New(local.Config{
+			RootPath: stCfg.Local.Root(),
+			SubPath:  stCfg.SubPath,
+		})
+		if err != nil {
+			return err
+		}
+		s.ownedStaticFS = drv
+		fsys = drv
+	}
+
+	engine.StaticFS("/uploads", noDirListingFS{base: http.FS(goairixfs.ToIOFS(context.Background(), fsys))})
+	return nil
+}
+
+func (s *Server) closeOwnedStaticFS() {
+	if s.ownedStaticFS != nil {
+		_ = s.ownedStaticFS.Close()
+		s.ownedStaticFS = nil
+	}
+}
+
+// noDirListingFS 禁止 HTTP 静态服务返回目录清单，仅允许访问普通文件。
+type noDirListingFS struct {
+	base http.FileSystem
+}
+
+func (f noDirListingFS) Open(name string) (http.File, error) {
+	file, err := f.base.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	if info.IsDir() {
+		_ = file.Close()
+		return nil, fs.ErrNotExist
+	}
+	return file, nil
+}
+
 // Serving reports readiness and the final Serve result to the application lifecycle.
 func (s *Server) Serving() *server.Serving { return s.serving }
 
 // Stop 停止HTTP服务
 func (s *Server) Stop(ctx context.Context) error {
+	defer s.closeOwnedStaticFS()
 	if err := s.httpServer.Shutdown(ctx); err != nil {
 		return errors.Join(err, s.httpServer.Close())
 	}

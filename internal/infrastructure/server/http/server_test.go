@@ -29,7 +29,7 @@ func TestDisabledMonitorServesHTTPWithLocalTraceID(t *testing.T) {
 
 	cfg := &config.Config{Monitor: config.Monitor{Enabled: new(false)}}
 	cfg.Server.HTTP.Host = "127.0.0.1"
-	s := NewServer(cfg, &httpInterfaces.HandlerRegistry{})
+	s := NewServer(cfg, &httpInterfaces.HandlerRegistry{}, nil)
 	require.NoError(t, s.Start())
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -55,6 +55,8 @@ func TestLocalStaticRoot(t *testing.T) {
 	require.NoError(t, os.WriteFile("uploads/test.txt", []byte("default"), 0o600))
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "test.txt"), []byte("custom"), 0o600))
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".fs/tmp"), 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(root, ".fs/tmp/secret.txt"), []byte("internal"), 0o600))
 	require.NoError(t, os.WriteFile("private.txt", []byte("private"), 0o600))
 
 	for _, tc := range []struct {
@@ -73,7 +75,7 @@ func TestLocalStaticRoot(t *testing.T) {
 			cfg.Storage.Driver = "local"
 			cfg.Storage.Local.StaticEnabled = true
 			cfg.Storage.Local.RootPath = tc.root
-			s := NewServer(cfg, &httpInterfaces.HandlerRegistry{})
+			s := NewServer(cfg, &httpInterfaces.HandlerRegistry{}, nil)
 			require.NoError(t, s.Start())
 			t.Cleanup(func() { require.NoError(t, s.Stop(context.Background())) })
 
@@ -84,6 +86,8 @@ func TestLocalStaticRoot(t *testing.T) {
 				return w
 			}
 			require.Equal(t, http.StatusNotFound, get("private.txt").Code)
+			// fs/v2 内部保留目录 .fs/ 禁止通过静态服务访问。
+			require.Equal(t, http.StatusNotFound, get(".fs/tmp/secret.txt").Code)
 			w := get("test.txt")
 			if tc.want == "" {
 				require.Equal(t, http.StatusNotFound, w.Code)
@@ -91,6 +95,14 @@ func TestLocalStaticRoot(t *testing.T) {
 			}
 			require.Equal(t, http.StatusOK, w.Code)
 			require.Equal(t, tc.want, w.Body.String())
+
+			// 验证 HTTP 206 Range 断点读取支持。
+			rangeRec := httptest.NewRecorder()
+			rangeReq := httptest.NewRequest(http.MethodGet, "/uploads/test.txt", nil)
+			rangeReq.Header.Set("Range", "bytes=0-2")
+			s.Engine().ServeHTTP(rangeRec, rangeReq)
+			require.Equal(t, http.StatusPartialContent, rangeRec.Code)
+			require.Equal(t, tc.want[:3], rangeRec.Body.String())
 		})
 	}
 }

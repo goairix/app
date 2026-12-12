@@ -16,15 +16,19 @@ import (
 	commonv1 "github.com/goairix/app/api/generated/go/proto/common/v1"
 	filev1 "github.com/goairix/app/api/generated/go/proto/file/v1"
 	"github.com/goairix/app/internal/application/file/dto/response"
+	fileAppSvc "github.com/goairix/app/internal/application/file/service"
 	"github.com/goairix/app/internal/infrastructure/config"
 	services "github.com/goairix/app/internal/interfaces/grpc"
 	"github.com/goairix/app/internal/interfaces/grpc/service"
 )
 
-type captureFileTrace chan trace.SpanContext
+type captureFileTrace struct {
+	fileAppSvc.FileApplicationService
+	ch chan trace.SpanContext
+}
 
 func (capture captureFileTrace) FileInfo(ctx context.Context, _ string) (*response.FileResponse, error) {
-	capture <- trace.SpanContextFromContext(ctx)
+	capture.ch <- trace.SpanContextFromContext(ctx)
 	return &response.FileResponse{}, nil
 }
 
@@ -34,8 +38,8 @@ func TestDisabledMonitorServesGRPCWithoutMeter(t *testing.T) {
 	prev := config.Current()
 	config.Publish(cfg)
 	t.Cleanup(func() { config.Publish(prev) })
-	capture := make(captureFileTrace, 1)
-	s := NewServer(cfg, services.NewServiceRegistry(service.NewFileService(capture)))
+	capture := make(chan trace.SpanContext, 1)
+	s := NewServer(cfg, services.NewServiceRegistry(service.NewFileService(captureFileTrace{ch: capture})))
 	require.NoError(t, s.Start())
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)

@@ -11,14 +11,23 @@ import (
 	"github.com/goairix/app/internal/infrastructure/pkg/storage"
 )
 
-// ProvideFileStoragePort 提供端口适配器：文件存储
-func ProvideFileStoragePort(st *storage.Storage) domainFilePort.FileStorage {
+// ProvideFileStorageAdapter 创建共享的文件存储适配器实例。
+func ProvideFileStorageAdapter(st *storage.Storage) *file.StorageAdapter {
 	return file.NewFileStorageAdapter(st)
 }
 
-// ProvideFilePolicyPort 提供端口适配器：文件策略
-func ProvideFilePolicyPort(cfg *config.Config) domainFilePort.FilePolicy {
-	// 当前策略直接使用 AmsFileAllow 全局配置
+// ProvideFileStoragePort 提供文件存储核心端口。
+func ProvideFileStoragePort(adapter *file.StorageAdapter) domainFilePort.FileStorage {
+	return adapter
+}
+
+// ProvideDirectUploadStoragePort 提供客户端直传存储端口。
+func ProvideDirectUploadStoragePort(adapter *file.StorageAdapter) domainFilePort.DirectUploadStorage {
+	return adapter
+}
+
+// ProvideFilePolicyPort 提供端口适配器：文件策略。
+func ProvideFilePolicyPort(_ *config.Config) domainFilePort.FilePolicy {
 	return file.NewFilePolicyAdapter()
 }
 

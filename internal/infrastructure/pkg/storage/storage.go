@@ -3,207 +3,289 @@ package storage
 import (
 	"context"
 	"fmt"
-	"path/filepath"
+	"net/url"
 	"strings"
+	"time"
 
-	"github.com/goairix/fs"
-	"github.com/goairix/fs/driver/alioss"
-	"github.com/goairix/fs/driver/hwobs"
-	"github.com/goairix/fs/driver/local"
-	"github.com/goairix/fs/driver/minio"
-	"github.com/goairix/fs/driver/s3"
-	"github.com/goairix/fs/driver/txcos"
+	"github.com/goairix/fs/v2"
 )
 
+const defaultSignExpires = 15 * time.Minute
+
+// Capabilities 描述当前存储实例支持的可选能力矩阵。
+type Capabilities struct {
+	MultipartUpload bool
+	URLResolver     bool
+	URLSigner       bool
+	PostPolicy      bool
+	MetadataUpdate  bool
+	Tagging         bool
+	BatchDelete     bool
+	NativeFile      bool
+}
+
+// Option 配置 New 构造的 Storage 包装行为。
+type Option func(*Storage)
+
+// WithCDNDomain 设置默认对外访问及预签名替换使用的 CDN / 公网域名。
+func WithCDNDomain(domain string) Option {
+	return func(s *Storage) {
+		s.cdnDomain = strings.TrimRight(strings.TrimSpace(domain), "/")
+	}
+}
+
+// WithSignExpires 设置预签名 GET/PUT/POST 的默认有效期。
+func WithSignExpires(expires time.Duration) Option {
+	return func(s *Storage) {
+		if expires > 0 {
+			s.signExpires = expires
+		}
+	}
+}
+
+// WithAccessMode 记录驱动的访问模式语义。
+func WithAccessMode(mode fs.AccessMode) Option {
+	return func(s *Storage) {
+		s.accessMode = mode
+	}
+}
+
+// Storage 封装经可观测性装饰后的 fs.FS 及对外地址、预签名与能力探测。
+// 调用方负责在应用关闭时调用 Close 释放底层资源。
 type Storage struct {
-	driver    fs.FileSystem
-	cdnDomain string
-	cdnOpts   []fs.Option
+	driver      fs.FS
+	driverName  string
+	cdnDomain   string
+	signExpires time.Duration
+	accessMode  fs.AccessMode
 }
 
-func (storage *Storage) FileSystem() fs.FileSystem {
-	return storage.driver
+// New 使用给定的 fs.FS 构造 Storage 实例（常用于测试注入 memfs 或自定义驱动）。
+func New(driverName string, fsys fs.FS, opts ...Option) *Storage {
+	s := &Storage{
+		driver:      fsys,
+		driverName:  driverName,
+		signExpires: defaultSignExpires,
+		accessMode:  fs.Private,
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
+	}
+	return s
 }
 
-func (storage *Storage) CdnDomain() string {
-	return storage.cdnDomain
+// FS 返回底层 fs.FS 实例。
+func (s *Storage) FS() fs.FS {
+	return s.driver
 }
 
-func (storage *Storage) urlOpts() []fs.Option {
-	if len(storage.cdnOpts) > 0 {
-		return storage.cdnOpts
-	}
-	if storage.cdnDomain != "" {
-		return []fs.Option{fs.WithCdnDomain(storage.cdnDomain)}
-	}
-	return nil
+// Driver 返回当前存储驱动名称。
+func (s *Storage) Driver() string {
+	return s.driverName
 }
 
-func (storage *Storage) SignFullUrl(ctx context.Context, path string) string {
-	fullUrl, err := storage.driver.SignFullUrl(ctx, path, storage.urlOpts()...)
-	if err != nil {
-		return path
-	}
-	return fullUrl
+// CdnDomain 返回配置的 CDN 域名（不含尾随斜杠）。
+func (s *Storage) CdnDomain() string {
+	return s.cdnDomain
 }
 
-func (storage *Storage) FullUrl(ctx context.Context, path string) string {
-	fullUrl, err := storage.driver.FullUrl(ctx, path, storage.urlOpts()...)
-	if err != nil {
-		return path
-	}
-	return fullUrl
+// AccessMode 返回当前存储驱动的访问模式。
+func (s *Storage) AccessMode() fs.AccessMode {
+	return s.accessMode
 }
 
-func (storage *Storage) RelativePath(ctx context.Context, path string) string {
-	if storage.cdnDomain != "" {
-		return strings.TrimPrefix(path, storage.cdnDomain+"/")
+// SignExpires 返回默认预签名有效期。
+func (s *Storage) SignExpires() time.Duration {
+	if s.signExpires <= 0 {
+		return defaultSignExpires
 	}
-	originalPath, err := storage.driver.RelativePath(ctx, path)
-	if err != nil {
-		return path
-	}
-	return originalPath
+	return s.signExpires
 }
 
-func generateStorageDriver(cfg Config) (fs.FileSystem, error) {
-	var driver fs.FileSystem
-	var err error
-	switch cfg.Driver {
-	case "local":
-		state := cfg.Local.MultipartStorage
-		if state == nil {
-			state, err = local.NewFileMultipartStorage(filepath.Join(cfg.Local.RootPath, ".multipart"))
-			if err != nil {
-				return nil, err
-			}
-		}
-		driver, err = local.New(local.Config{
-			RootPath:         cfg.Local.RootPath,
-			MultipartStorage: state,
-		})
-		if err == nil {
-			driver = &localMultipartFS{
-				FileSystem: driver,
-				uploads: localUploads{
-					Uploader: driver.Uploader(),
-					files:    driver,
-					state:    state,
-				},
-			}
-		}
-	case "minio":
-		endpoint := cfg.Minio.Endpoint
-		if cfg.Minio.WithInternalEndpoint {
-			endpoint = cfg.Minio.InternalEndpoint
-		}
-		var accessMode fs.AccessMode
-		switch cfg.Minio.AccessMode {
-		case PublicRead:
-			accessMode = fs.PublicRead
-		case PublicReadWrite:
-			accessMode = fs.PublicReadWrite
-		default:
-			accessMode = fs.Private
-		}
-		driver, err = minio.New(minio.Config{
-			Endpoint:        endpoint,
-			AccessKeyID:     cfg.Minio.AccessKey,
-			SecretAccessKey: cfg.Minio.AccessSecret,
-			BucketName:      cfg.Minio.Bucket,
-			UseSSL:          cfg.Minio.UseSSL,
-			Location:        cfg.Minio.Region,
-			AccessMode:      accessMode,
-		})
-	case "ali_oss":
-		endpoint := cfg.AliOss.Endpoint
-		if cfg.AliOss.WithInternalEndpoint {
-			endpoint = cfg.AliOss.InternalEndpoint
-		}
-		var accessMode fs.AccessMode
-		switch cfg.AliOss.AccessMode {
-		case PublicRead:
-			accessMode = fs.PublicRead
-		case PublicReadWrite:
-			accessMode = fs.PublicReadWrite
-		default:
-			accessMode = fs.Private
-		}
-		driver, err = alioss.New(alioss.Config{
-			Endpoint:        endpoint,
-			AccessKeyID:     cfg.AliOss.AccessKey,
-			SecretAccessKey: cfg.AliOss.AccessSecret,
-			BucketName:      cfg.AliOss.Bucket,
-			AccessMode:      accessMode,
-		})
-	case "hw_obs":
-		endpoint := cfg.HwObs.Endpoint
-		if cfg.HwObs.WithInternalEndpoint {
-			endpoint = cfg.HwObs.InternalEndpoint
-		}
-		var accessMode fs.AccessMode
-		switch cfg.HwObs.AccessMode {
-		case PublicRead:
-			accessMode = fs.PublicRead
-		case PublicReadWrite:
-			accessMode = fs.PublicReadWrite
-		default:
-			accessMode = fs.Private
-		}
-		driver, err = hwobs.New(hwobs.Config{
-			Endpoint:        endpoint,
-			AccessKeyID:     cfg.HwObs.AccessKey,
-			SecretAccessKey: cfg.HwObs.AccessSecret,
-			BucketName:      cfg.HwObs.Bucket,
-			AccessMode:      accessMode,
-		})
-	case "tx_cos":
-		endpoint := cfg.TxCos.Endpoint
-		if cfg.TxCos.WithInternalEndpoint {
-			endpoint = cfg.TxCos.InternalEndpoint
-		}
-		var accessMode fs.AccessMode
-		switch cfg.TxCos.AccessMode {
-		case PublicRead:
-			accessMode = fs.PublicRead
-		case PublicReadWrite:
-			accessMode = fs.PublicReadWrite
-		default:
-			accessMode = fs.Private
-		}
-		driver, err = txcos.New(txcos.Config{
-			BucketURL:  endpoint,
-			SecretID:   cfg.TxCos.AccessKey,
-			SecretKey:  cfg.TxCos.AccessSecret,
-			AccessMode: accessMode,
-		})
-	case "s3":
-		endpoint := cfg.S3.Endpoint
-		if cfg.S3.WithInternalEndpoint {
-			endpoint = cfg.S3.InternalEndpoint
-		}
-		var accessMode fs.AccessMode
-		switch cfg.S3.AccessMode {
-		case PublicRead:
-			accessMode = fs.PublicRead
-		case PublicReadWrite:
-			accessMode = fs.PublicReadWrite
-		default:
-			accessMode = fs.Private
-		}
-		driver, err = s3.New(s3.Config{
-			Endpoint:        endpoint,
-			AccessKeyID:     cfg.S3.AccessKey,
-			SecretAccessKey: cfg.S3.AccessSecret,
-			BucketName:      cfg.S3.Bucket,
-			UsePathStyle:    false,
-			AccessMode:      accessMode,
-		})
-	default:
-		return nil, fmt.Errorf("unknown storage driver: %s", cfg.Driver)
+// Close 释放底层存储驱动持有的文件句柄与网络连接（幂等且并发安全）。
+func (s *Storage) Close() error {
+	if s == nil || s.driver == nil {
+		return nil
 	}
+	return s.driver.Close()
+}
+
+// Sub 基于 fs.Sub 派生路径隔离的子视图。子视图复用底层连接池，其 Close 不关闭父实例。
+func (s *Storage) Sub(subPath string) (*Storage, error) {
+	subFS, err := fs.Sub(s.driver, subPath)
 	if err != nil {
 		return nil, err
 	}
-	return driver, nil
+	return &Storage{
+		driver:      subFS,
+		driverName:  s.driverName,
+		cdnDomain:   s.cdnDomain,
+		signExpires: s.signExpires,
+		accessMode:  s.accessMode,
+	}, nil
+}
+
+// Capabilities 探测当前驱动支持的所有可选能力。
+func (s *Storage) Capabilities() Capabilities {
+	if s == nil || s.driver == nil {
+		return Capabilities{}
+	}
+	_, mp := fs.AsMultipartUploader(s.driver)
+	_, resolver := fs.AsURLResolver(s.driver)
+	_, signer := fs.AsURLSigner(s.driver)
+	_, postPolicy := fs.AsPostPolicySigner(s.driver)
+	_, meta := fs.AsMetadataUpdater(s.driver)
+	_, tagger := fs.AsTagger(s.driver)
+	_, batch := fs.AsBatchDeleter(s.driver)
+	_, native := fs.AsNativeFileFS(s.driver)
+	return Capabilities{
+		MultipartUpload: mp,
+		URLResolver:     resolver,
+		URLSigner:       signer,
+		PostPolicy:      postPolicy,
+		MetadataUpdate:  meta,
+		Tagging:         tagger,
+		BatchDelete:     batch,
+		NativeFile:      native,
+	}
+}
+
+// MultipartUploader 探测并返回分片上传能力接口。
+func (s *Storage) MultipartUploader() (fs.MultipartUploader, bool) {
+	if s == nil {
+		return nil, false
+	}
+	return fs.AsMultipartUploader(s.driver)
+}
+
+// BatchDeleter 探测并返回批量删除能力接口。
+func (s *Storage) BatchDeleter() (fs.BatchDeleter, bool) {
+	if s == nil {
+		return nil, false
+	}
+	return fs.AsBatchDeleter(s.driver)
+}
+
+// MetadataUpdater 探测并返回自定义元数据更新能力接口。
+func (s *Storage) MetadataUpdater() (fs.MetadataUpdater, bool) {
+	if s == nil {
+		return nil, false
+	}
+	return fs.AsMetadataUpdater(s.driver)
+}
+
+// Tagger 探测并返回对象标签读写能力接口。
+func (s *Storage) Tagger() (fs.Tagger, bool) {
+	if s == nil {
+		return nil, false
+	}
+	return fs.AsTagger(s.driver)
+}
+
+func (s *Storage) defaultURLOpts(extra []fs.URLOption) []fs.URLOption {
+	opts := make([]fs.URLOption, 0, len(extra)+2)
+	if s.signExpires > 0 {
+		opts = append(opts, fs.WithExpires(s.signExpires))
+	}
+	if s.cdnDomain != "" {
+		opts = append(opts, fs.WithCDNDomain(s.cdnDomain))
+	}
+	opts = append(opts, extra...)
+	return opts
+}
+
+// URL 生成对象的访问地址（私有桶对象存储自动生成预签名下载链接；自动应用默认 CDN 域名和有效期）。
+// 若底层驱动未实现 fs.URLResolver（如未配置 BaseURL 的本地存储），返回 fs.ErrUnsupported。
+func (s *Storage) URL(ctx context.Context, path string, opts ...fs.URLOption) (string, error) {
+	if s == nil || s.driver == nil {
+		return "", fmt.Errorf("storage: nil driver: %w", fs.ErrUnsupported)
+	}
+	resolver, ok := fs.AsURLResolver(s.driver)
+	if !ok {
+		return "", fmt.Errorf("storage: driver %q does not support URL resolution: %w", s.driverName, fs.ErrUnsupported)
+	}
+	return resolver.URL(ctx, path, s.defaultURLOpts(opts)...)
+}
+
+// SignGetURL 生成对象的临时预签名下载 URL。
+func (s *Storage) SignGetURL(ctx context.Context, path string, opts ...fs.URLOption) (string, error) {
+	if s == nil || s.driver == nil {
+		return "", fmt.Errorf("storage: nil driver: %w", fs.ErrUnsupported)
+	}
+	signer, ok := fs.AsURLSigner(s.driver)
+	if !ok {
+		return "", fmt.Errorf("storage: driver %q does not support URL signing: %w", s.driverName, fs.ErrUnsupported)
+	}
+	return signer.SignGetURL(ctx, path, s.defaultURLOpts(opts)...)
+}
+
+// SignPutURL 生成客户端直传对象的临时预签名 PUT URL。
+func (s *Storage) SignPutURL(ctx context.Context, path string, opts ...fs.URLOption) (string, error) {
+	if s == nil || s.driver == nil {
+		return "", fmt.Errorf("storage: nil driver: %w", fs.ErrUnsupported)
+	}
+	signer, ok := fs.AsURLSigner(s.driver)
+	if !ok {
+		return "", fmt.Errorf("storage: driver %q does not support URL signing: %w", s.driverName, fs.ErrUnsupported)
+	}
+	return signer.SignPutURL(ctx, path, s.defaultURLOpts(opts)...)
+}
+
+// SignPostPolicy 生成浏览器/客户端 multipart/form-data 表单直传策略签名。
+func (s *Storage) SignPostPolicy(
+	ctx context.Context,
+	path string,
+	opts ...fs.PostPolicyOption,
+) (*fs.PostPolicy, error) {
+	if s == nil || s.driver == nil {
+		return nil, fmt.Errorf("storage: nil driver: %w", fs.ErrUnsupported)
+	}
+	signer, ok := fs.AsPostPolicySigner(s.driver)
+	if !ok {
+		return nil, fmt.Errorf(
+			"storage: driver %q does not support post policy signing: %w",
+			s.driverName,
+			fs.ErrUnsupported,
+		)
+	}
+	merged := make([]fs.PostPolicyOption, 0, len(opts)+2)
+	if s.signExpires > 0 {
+		merged = append(merged, fs.WithExpires(s.signExpires))
+	}
+	if s.cdnDomain != "" {
+		merged = append(merged, fs.WithCDNDomain(s.cdnDomain))
+	}
+	merged = append(merged, opts...)
+	return signer.SignPostPolicy(ctx, path, merged...)
+}
+
+// ParsePath 将完整访问 URL 或相对路径规范化为不含 SubPath 与首尾斜杠的逻辑路径。
+func (s *Storage) ParsePath(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", nil
+	}
+	if !strings.Contains(trimmed, "://") {
+		return fs.CleanPath(trimmed)
+	}
+	if s != nil && s.cdnDomain != "" {
+		if after, ok := strings.CutPrefix(trimmed, s.cdnDomain+"/"); ok {
+			if idx := strings.IndexAny(after, "?#"); idx >= 0 {
+				after = after[:idx]
+			}
+			return fs.CleanPath(after)
+		}
+	}
+	if s != nil && s.driver != nil {
+		if resolver, ok := fs.AsURLResolver(s.driver); ok {
+			return resolver.ParsePath(trimmed)
+		}
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return "", fmt.Errorf("storage: invalid url %q: %w", raw, fs.ErrInvalidArgument)
+	}
+	return fs.CleanPath(strings.TrimPrefix(parsed.Path, "/"))
 }

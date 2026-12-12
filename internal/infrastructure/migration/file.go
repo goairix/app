@@ -57,4 +57,22 @@ var fileMigrations = []*gormigrate.Migration{
 			return m.DropColumn(row, "ExpiresAt")
 		},
 	},
+	{
+		ID: "file_202612120100",
+		Migrate: func(tx *gorm.DB) error {
+			if err := tx.AutoMigrate(&file.DirectUpload{}); err != nil {
+				return err
+			}
+			model.TableComment(
+				tx,
+				tx.Name(),
+				(file.DirectUpload{}).TableName(),
+				"文件客户端直传会话表",
+			)
+			return nil
+		},
+		Rollback: func(tx *gorm.DB) error {
+			return tx.Migrator().DropTable(&file.DirectUpload{})
+		},
+	},
 }

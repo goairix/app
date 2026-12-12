@@ -1,6 +1,8 @@
 package model
 
 import (
+	"io"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -10,7 +12,8 @@ import (
 	"github.com/goairix/app/internal/domain/file/valueobject"
 )
 
-// File 文件领域模型
+// File 文件领域模型。
+// Path 始终表示不含域名、不含 SubPath 且无首尾斜杠的存储逻辑路径。
 type File struct {
 	ID        uuid.UUID             `json:"id"`
 	MediaType valueobject.MediaType `json:"media_type"`
@@ -24,7 +27,23 @@ type File struct {
 	CreatedAt time.Time             `json:"created_at"`
 }
 
-// NewFile 创建文件（不再依赖基础设施进行路径转换）
+// UploadInput 描述与传输协议无关的普通文件上传输入。
+// 调用方负责在上传结束后关闭底层读取流。
+type UploadInput struct {
+	Filename    string
+	Size        int64
+	ContentType string
+	Body        io.Reader
+}
+
+// ByteRange 描述按字节范围读取文件的区间。
+// Length < 0 表示从 Offset 读取至文件末尾。
+type ByteRange struct {
+	Offset int64
+	Length int64
+}
+
+// NewFile 创建文件领域模型（仅保存逻辑存储路径）。
 func NewFile(
 	name string,
 	ext string,
@@ -45,6 +64,7 @@ func NewFile(
 	}
 }
 
+// Validate 校验文件领域模型的基本不变量。
 func (f *File) Validate() error {
 	if f == nil {
 		return errors.ErrFileNotFound
@@ -58,17 +78,28 @@ func (f *File) Validate() error {
 	return nil
 }
 
-// DetermineMediaType 根据扩展名和MIME类型确定媒体类型
+// ExtractExtension 提取规范化后的小写文件扩展名（包含前导点号，支持 .tar.gz 等常见复合后缀）。
+func ExtractExtension(filename string) string {
+	lower := strings.ToLower(strings.TrimSpace(filename))
+	for _, compound := range []string{".tar.gz", ".tar.bz2", ".tar.xz"} {
+		if strings.HasSuffix(lower, compound) {
+			return compound
+		}
+	}
+	return strings.ToLower(filepath.Ext(lower))
+}
+
+// DetermineMediaType 根据扩展名和 MIME 类型确定媒体类型。
 func DetermineMediaType(ext, mimeType string) valueobject.MediaType {
 	ext = strings.ToLower(strings.TrimLeft(ext, "."))
 	switch ext {
-	case "jpg", "jpeg", "png", "gif", "webp":
+	case "jpg", "jpeg", "png", "gif", "bmp", "webp":
 		return valueobject.MediaTypeImage
-	case "mp4", "avi", "mov", "wmv", "flv":
+	case "mp4", "mpg", "avi", "wmv", "mov", "flv", "rmvb", "3gp", "m4v", "mkv":
 		return valueobject.MediaTypeVideo
-	case "mp3", "wav", "ogg", "m4a":
+	case "mp3", "wav", "flac", "mid", "ogg", "m4a":
 		return valueobject.MediaTypeAudio
-	case "zip", "rar", "tar", "tgz", "tar.gz", "tbz2", "tbz", "gz":
+	case "zip", "rar", "tar", "tgz", "tar.gz", "tar.bz2", "tar.xz", "tbz2", "tbz", "gz":
 		return valueobject.MediaTypeCompressed
 	}
 

@@ -1,40 +1,39 @@
 package storage
 
-import "github.com/goairix/fs/driver/local"
+import (
+	"fmt"
+	"strings"
 
-// AccessMode 访问模式
+	"github.com/goairix/fs/v2"
+)
+
+// AccessMode 访问模式配置字符串。
 type AccessMode string
 
 const (
-	Private         AccessMode = "private"           // 私有读写
-	PublicRead      AccessMode = "public-read"       // 公共读
-	PublicReadWrite AccessMode = "public-read-write" // 公共读写
+	// Private 私有读写访问模式。
+	Private AccessMode = "private"
+	// PublicRead 公共读访问模式。
+	PublicRead AccessMode = "public-read"
 )
 
-type Config struct {
-	Driver    string
-	CdnDomain string       `json:"cdn_domain"`
-	Local     Local        `json:"local"`
-	Minio     CloudStorage `json:"minio"`
-	AliOss    CloudStorage `json:"ali_oss"`
-	HwObs     CloudStorage `json:"hw_obs"`
-	TxCos     CloudStorage `json:"tx_cos"`
-	S3        CloudStorage `json:"s3"`
+// parseAccessMode 将配置字符串解析为 fs.AccessMode。
+// 空值默认解析为 fs.Private；不支持的取值（包括已移除的 public-read-write）显式报错。
+func parseAccessMode(raw string) (fs.AccessMode, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", string(Private):
+		return fs.Private, nil
+	case string(PublicRead):
+		return fs.PublicRead, nil
+	default:
+		return fs.Private, fmt.Errorf("unsupported storage access_mode %q: %w", raw, fs.ErrInvalidArgument)
+	}
 }
 
-type CloudStorage struct {
-	AccessKey            string     `json:"access_key"`
-	AccessSecret         string     `json:"access_secret"`
-	Bucket               string     `json:"bucket"`
-	Endpoint             string     `json:"endpoint"`
-	InternalEndpoint     string     `json:"internal_endpoint"`
-	WithInternalEndpoint bool       `json:"with_internal_endpoint"`
-	Region               string     `json:"region"`
-	UseSSL               bool       `json:"use_ssl"`
-	AccessMode           AccessMode `json:"access_mode"`
-}
-
-type Local struct {
-	RootPath         string                 `json:"root_path"`
-	MultipartStorage local.MultipartStorage `json:"multipart_storage"`
+// resolveEndpoint 按开关在公网端点与内网端点之间选择实际连接端点。
+func resolveEndpoint(endpoint, internal string, useInternal bool) string {
+	if useInternal && strings.TrimSpace(internal) != "" {
+		return strings.TrimSpace(internal)
+	}
+	return strings.TrimSpace(endpoint)
 }
