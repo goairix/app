@@ -3,6 +3,7 @@ package storage
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/goairix/fs/driver/alioss/v2"
@@ -39,13 +40,92 @@ func Open(c *config.Config, main redis.Client) (*Storage, error) {
 	}
 
 	wrapped := wrapTelemetry(drv, c.Storage.Driver, c.Monitor.IsEnabled())
+	publicDomain := resolvePublicCDNDomain(c)
 	return New(
 		c.Storage.Driver,
 		wrapped,
-		WithCDNDomain(c.Storage.CdnDomain),
+		WithCDNDomain(publicDomain),
 		WithSignExpires(c.Storage.EffectiveSignExpires()),
 		WithAccessMode(accessMode),
 	), nil
+}
+
+// resolvePublicCDNDomain 确定对外生成访问/预签名 URL 时使用的公网域名。
+// 优先使用显式配置的 cdn_domain；若开启了内网端点但未配置 cdn_domain，则尝试从公网 endpoint / bucket_url 推导，
+// 避免将内网存储地址暴露给浏览器或外部客户端。
+func resolvePublicCDNDomain(c *config.Config) string {
+	if cdn := strings.TrimSpace(c.Storage.CdnDomain); cdn != "" {
+		return cdn
+	}
+	st := c.Storage
+	switch st.Driver {
+	case "minio":
+		if st.MinIO.WithInternalEndpoint && strings.TrimSpace(st.MinIO.Endpoint) != "" {
+			return formatEndpointOrigin(st.MinIO.Endpoint, st.MinIO.UseSSL, st.MinIO.Bucket, true)
+		}
+	case "ali_oss":
+		if st.AliOss.WithInternalEndpoint {
+			ep := strings.TrimSpace(st.AliOss.Endpoint)
+			if ep == "" && strings.TrimSpace(st.AliOss.Region) != "" {
+				ep = fmt.Sprintf("oss-%s.aliyuncs.com", strings.TrimSpace(st.AliOss.Region))
+			}
+			if ep != "" {
+				return formatEndpointOrigin(ep, true, st.AliOss.Bucket, st.AliOss.UsePathStyle)
+			}
+		}
+	case "hw_obs":
+		if st.HwObs.WithInternalEndpoint && strings.TrimSpace(st.HwObs.Endpoint) != "" {
+			return formatEndpointOrigin(st.HwObs.Endpoint, true, st.HwObs.Bucket, st.HwObs.UsePathStyle)
+		}
+	case "tx_cos":
+		if st.TxCos.WithInternalEndpoint {
+			pub := strings.TrimSpace(st.TxCos.BucketURL)
+			if pub == "" {
+				pub = strings.TrimSpace(st.TxCos.Endpoint)
+			}
+			if pub != "" {
+				return strings.TrimRight(pub, "/")
+			}
+		}
+	case "s3":
+		if st.S3.WithInternalEndpoint {
+			ep := strings.TrimSpace(st.S3.Endpoint)
+			if ep == "" && strings.TrimSpace(st.S3.Region) != "" {
+				ep = fmt.Sprintf("s3.%s.amazonaws.com", strings.TrimSpace(st.S3.Region))
+			}
+			if ep != "" {
+				return formatEndpointOrigin(ep, true, st.S3.Bucket, st.S3.UsePathStyle)
+			}
+		}
+	}
+	return ""
+}
+
+func formatEndpointOrigin(rawEndpoint string, useSSL bool, bucket string, usePathStyle bool) string {
+	ep := strings.TrimRight(strings.TrimSpace(rawEndpoint), "/")
+	if ep == "" {
+		return ""
+	}
+	scheme := "http"
+	if useSSL {
+		scheme = "https"
+	}
+	host := ep
+	if strings.Contains(ep, "://") {
+		if u, err := url.Parse(ep); err == nil && u.Host != "" {
+			host = u.Host
+			if u.Scheme != "" {
+				scheme = u.Scheme
+			}
+		}
+	}
+	if usePathStyle || bucket == "" {
+		if bucket != "" {
+			return fmt.Sprintf("%s://%s/%s", scheme, host, bucket)
+		}
+		return fmt.Sprintf("%s://%s", scheme, host)
+	}
+	return fmt.Sprintf("%s://%s.%s", scheme, bucket, host)
 }
 
 func wrapTelemetry(drv fs.FS, driverName string, monitorEnabled bool) fs.FS {

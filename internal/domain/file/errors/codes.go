@@ -102,3 +102,16 @@ var (
 	// ErrFileRecordSaveFailed 存储相关错误
 	ErrFileRecordSaveFailed = domainErrors.NewFileError(CodeFileRecordSaveFailed, "文件记录保存失败", nil)
 )
+
+// InvalidRangeError 携带资源总字节数的范围越界错误，用于生成 RFC 9110 规范的 Content-Range: bytes */<total> 响应头。
+type InvalidRangeError struct {
+	TotalSize int64
+}
+
+func (e *InvalidRangeError) Error() string {
+	return ErrFileInvalidRange.Error()
+}
+
+func (e *InvalidRangeError) Unwrap() error {
+	return ErrFileInvalidRange
+}

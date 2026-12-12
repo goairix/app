@@ -77,3 +77,25 @@ func TestStorageAdapterRoundTripAndCapabilities(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, exists)
 }
+
+func TestStorageAdapterNilStorageReturnsErrorsWithoutPanic(t *testing.T) {
+	adapter := NewFileStorageAdapter(nil)
+	ctx := t.Context()
+
+	require.False(t, adapter.SupportsDirectUpload(domainModel.DirectUploadModePut))
+	require.Error(t, adapter.Upload(ctx, "a.txt", strings.NewReader("x"), 1, "text/plain"))
+	_, err := adapter.Open(ctx, "a.txt", nil)
+	require.ErrorIs(t, err, fileErrors.ErrFileDownloadFailed)
+	_, err = adapter.Stat(ctx, "a.txt")
+	require.Error(t, err)
+	require.Error(t, adapter.Delete(ctx, "a.txt"))
+	require.Error(t, adapter.DeleteBatch(ctx, []string{"a.txt"}))
+	_, err = adapter.AccessURL(ctx, "a.txt", time.Minute)
+	require.Error(t, err)
+	_, err = adapter.ParsePath("a.txt")
+	require.Error(t, err)
+	_, err = adapter.SignPutURL(ctx, "a.txt", "text/plain", time.Minute)
+	require.ErrorIs(t, err, fileErrors.ErrDirectUploadUnsupported)
+	_, err = adapter.SignPostPolicy(ctx, domainPort.PostPolicyRequest{Path: "a.txt"})
+	require.ErrorIs(t, err, fileErrors.ErrDirectUploadUnsupported)
+}

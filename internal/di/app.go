@@ -175,6 +175,11 @@ func (owner *lifetime) startMultipartCleanup(
 			if err := uploads.CleanupExpiredMultipartUploads(ctx); err != nil && ctx.Err() == nil {
 				logger.Warn("清理过期分片上传失败", zap.Error(err))
 			}
+			if ctx.Err() == nil {
+				if err := uploads.CleanupExpiredDirectUploads(ctx); err != nil && ctx.Err() == nil {
+					logger.Warn("清理过期客户端直传失败", zap.Error(err))
+				}
+			}
 			select {
 			case <-ctx.Done():
 				return

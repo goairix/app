@@ -29,7 +29,12 @@ type DirectUploadRepository interface {
 	// CreateDirectUpload 创建一条待确认的客户端直传会话记录。
 	CreateDirectUpload(ctx context.Context, du *model.DirectUpload) error
 	// LockPendingDirectUpload 在事务内锁定一条待确认直传会话；不存在或已终态时返回 nil。
-	LockPendingDirectUpload(ctx context.Context, ticketID string) (*model.DirectUpload, error)
+	// skipBusy 为 true 时在支持的数据库上跳过被其他事务锁定的行（供后台清理使用）。
+	LockPendingDirectUpload(ctx context.Context, ticketID string, skipBusy bool) (*model.DirectUpload, error)
+	// CleanupDirectUploadCandidates 按游标分页返回已过期的待确认直传凭证 ID。
+	CleanupDirectUploadCandidates(ctx context.Context, now time.Time, after string, limit int) ([]string, error)
 	// SaveDirectUploadState 持久化直传会话状态变更。
 	SaveDirectUploadState(ctx context.Context, du *model.DirectUpload) error
+	// DeleteDirectUpload 删除已确认完成清理的过期直传会话记录。
+	DeleteDirectUpload(ctx context.Context, ticketID string) error
 }

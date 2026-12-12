@@ -68,20 +68,34 @@ func (s *stubFileAppService) Download(
 			TotalSize:     total,
 		}, nil
 	}
-	if byteRange.Offset >= total {
-		return nil, fileErrors.ErrFileInvalidRange
+	if total == 0 {
+		return nil, &fileErrors.InvalidRangeError{TotalSize: 0}
 	}
-	end := byteRange.Offset + byteRange.Length
-	if byteRange.Length < 0 || end > total {
+	var start, end int64
+	if byteRange.SuffixLength > 0 {
+		if byteRange.SuffixLength >= total {
+			start = 0
+		} else {
+			start = total - byteRange.SuffixLength
+		}
 		end = total
+	} else {
+		if byteRange.Offset >= total {
+			return nil, &fileErrors.InvalidRangeError{TotalSize: total}
+		}
+		start = byteRange.Offset
+		end = start + byteRange.Length
+		if byteRange.Length < 0 || end > total {
+			end = total
+		}
 	}
-	slice := s.content[byteRange.Offset:end]
+	slice := s.content[start:end]
 	return &response.FileDownloadResponse{
 		File:          *s.info,
 		Body:          io.NopCloser(strings.NewReader(slice)),
 		ContentLength: int64(len(slice)),
 		TotalSize:     total,
-		Offset:        byteRange.Offset,
+		Offset:        start,
 		IsPartial:     true,
 	}, nil
 }
@@ -93,6 +107,8 @@ type stubUploaderAppService struct {
 }
 
 func (s *stubUploaderAppService) CleanupExpiredMultipartUploads(context.Context) error { return nil }
+
+func (s *stubUploaderAppService) CleanupExpiredDirectUploads(context.Context) error { return nil }
 
 func (s *stubUploaderAppService) UploadFile(context.Context, command.UploadFileCommand) (*response.FileResponse, error) {
 	return &response.FileResponse{}, nil
@@ -208,12 +224,31 @@ func TestFileHandlerManagementAndRangeDownload(t *testing.T) {
 	require.Contains(t, rec.Header().Get("Content-Disposition"), "inline;")
 	require.Equal(t, "world", rec.Body.String())
 
-	// Invalid Range -> 416
+	// Suffix Range download (HTTP 206, bytes=-5)
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/v1/file/"+fileID.String()+"/download", nil)
+	req.Header.Set("Range", "bytes=-5")
+	engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusPartialContent, rec.Code)
+	require.Equal(t, "bytes 6-10/11", rec.Header().Get("Content-Range"))
+	require.Equal(t, "world", rec.Body.String())
+
+	// Invalid Range -> 416 with RFC 9110 Content-Range header
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/v1/file/"+fileID.String()+"/download", nil)
 	req.Header.Set("Range", "bytes=100-200")
 	engine.ServeHTTP(rec, req)
 	require.Equal(t, http.StatusRequestedRangeNotSatisfiable, rec.Code)
+	require.Equal(t, "bytes */11", rec.Header().Get("Content-Range"))
+
+	// Empty file Range -> 416 with Content-Range: bytes */0
+	stub.content = ""
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/v1/file/"+fileID.String()+"/download", nil)
+	req.Header.Set("Range", "bytes=0-0")
+	engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusRequestedRangeNotSatisfiable, rec.Code)
+	require.Equal(t, "bytes */0", rec.Header().Get("Content-Range"))
 
 	// Delete & BatchDelete
 	rec = httptest.NewRecorder()

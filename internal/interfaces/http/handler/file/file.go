@@ -139,6 +139,10 @@ func (h *FileHandler) Download(ctx *gin.Context) {
 		case errors.Is(err, fileErrors.ErrFileNotFound):
 			ctx.JSON(http.StatusNotFound, api.Fail(spanCtx, err.Error(), api.CodeFail))
 		case errors.Is(err, fileErrors.ErrFileInvalidRange):
+			var rangeErr *fileErrors.InvalidRangeError
+			if errors.As(err, &rangeErr) {
+				ctx.Header("Content-Range", fmt.Sprintf("bytes */%d", rangeErr.TotalSize))
+			}
 			ctx.Status(http.StatusRequestedRangeNotSatisfiable)
 		default:
 			ctx.JSON(http.StatusInternalServerError, api.Fail(spanCtx, err.Error(), api.CodeFail))
@@ -176,15 +180,24 @@ func (h *FileHandler) Download(ctx *gin.Context) {
 	_, _ = io.Copy(ctx.Writer, dl.Body)
 }
 
-// parseSingleByteRange 解析单个 HTTP bytes Range 头（支持 bytes=start-end 与 bytes=start-）。
+// parseSingleByteRange 解析单个 HTTP bytes Range 头（支持 bytes=start-end、bytes=start- 与 bytes=-suffix）。
 func parseSingleByteRange(header string) (*fileModel.ByteRange, error) {
 	spec, ok := strings.CutPrefix(header, "bytes=")
 	if !ok || spec == "" || strings.Contains(spec, ",") {
 		return nil, fileErrors.ErrFileInvalidRange
 	}
 	startStr, endStr, ok := strings.Cut(spec, "-")
-	if !ok || startStr == "" {
+	if !ok {
 		return nil, fileErrors.ErrFileInvalidRange
+	}
+	if startStr == "" {
+		suffix, err := strconv.ParseInt(endStr, 10, 64)
+		if err != nil || suffix <= 0 {
+			return nil, fileErrors.ErrFileInvalidRange
+		}
+		return &fileModel.ByteRange{
+			SuffixLength: suffix,
+		}, nil
 	}
 	start, err := strconv.ParseInt(startStr, 10, 64)
 	if err != nil || start < 0 {

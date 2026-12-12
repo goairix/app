@@ -30,6 +30,13 @@ func NewFileStorageAdapter(st *infraStorage.Storage) *StorageAdapter {
 	return &StorageAdapter{st: st}
 }
 
+func (adapter *StorageAdapter) requireFS() (fs.FS, error) {
+	if adapter == nil || adapter.st == nil || adapter.st.FS() == nil {
+		return nil, fs.ErrUnsupported
+	}
+	return adapter.st.FS(), nil
+}
+
 // InferContentType 按显式值或文件扩展名推断 MIME 类型。
 func (adapter *StorageAdapter) InferContentType(filePath, explicit string) string {
 	return fs.InferContentType(filePath, explicit)
@@ -43,13 +50,17 @@ func (adapter *StorageAdapter) Upload(
 	size int64,
 	contentType string,
 ) error {
+	fsys, err := adapter.requireFS()
+	if err != nil {
+		return err
+	}
 	opts := []fs.UploadOption{
 		fs.WithContentType(contentType),
 	}
 	if size >= 0 {
 		opts = append(opts, fs.WithContentLength(size))
 	}
-	return fs.Upload(ctx, adapter.st.FS(), path, r, opts...)
+	return fs.Upload(ctx, fsys, path, r, opts...)
 }
 
 // Open 按可选字节范围打开对象读取流。
@@ -58,11 +69,15 @@ func (adapter *StorageAdapter) Open(
 	path string,
 	byteRange *domainModel.ByteRange,
 ) (io.ReadCloser, error) {
+	fsys, err := adapter.requireFS()
+	if err != nil {
+		return nil, fileErrors.ErrFileDownloadFailed.Wrap(err)
+	}
 	var opts []fs.GetOption
 	if byteRange != nil {
 		opts = append(opts, fs.WithRange(byteRange.Offset, byteRange.Length))
 	}
-	rc, err := adapter.st.FS().Get(ctx, path, opts...)
+	rc, err := fsys.Get(ctx, path, opts...)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotFound) {
 			return nil, fileErrors.ErrFileNotFound.Wrap(err)
@@ -77,7 +92,11 @@ func (adapter *StorageAdapter) Open(
 
 // Stat 查询存储对象的真实元信息。
 func (adapter *StorageAdapter) Stat(ctx context.Context, path string) (*domainPort.ObjectMeta, error) {
-	info, err := adapter.st.FS().Stat(ctx, path)
+	fsys, err := adapter.requireFS()
+	if err != nil {
+		return nil, err
+	}
+	info, err := fsys.Stat(ctx, path)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotFound) {
 			return nil, fileErrors.ErrFileNotFound.Wrap(err)
@@ -95,7 +114,11 @@ func (adapter *StorageAdapter) Stat(ctx context.Context, path string) (*domainPo
 
 // Delete 幂等删除单个存储对象。
 func (adapter *StorageAdapter) Delete(ctx context.Context, path string) error {
-	return adapter.st.FS().Delete(ctx, path)
+	fsys, err := adapter.requireFS()
+	if err != nil {
+		return err
+	}
+	return fsys.Delete(ctx, path)
 }
 
 // DeleteBatch 优先使用 fs.BatchDeleter 批量删除对象，不支持时降级为逐个幂等删除。
@@ -103,19 +126,26 @@ func (adapter *StorageAdapter) DeleteBatch(ctx context.Context, paths []string) 
 	if len(paths) == 0 {
 		return nil
 	}
+	fsys, err := adapter.requireFS()
+	if err != nil {
+		return err
+	}
 	if batch, ok := adapter.st.BatchDeleter(); ok {
 		return batch.DeleteBatch(ctx, paths)
 	}
 	var errs []error
 	for _, p := range paths {
-		if err := adapter.st.FS().Delete(ctx, p); err != nil {
-			errs = append(errs, err)
+		if derr := fsys.Delete(ctx, p); derr != nil {
+			errs = append(errs, derr)
 		}
 	}
 	return errors.Join(errs...)
 }
 
 func (adapter *StorageAdapter) multipart() (fs.MultipartUploader, error) {
+	if adapter == nil || adapter.st == nil {
+		return nil, fs.ErrUnsupported
+	}
 	mp, ok := adapter.st.MultipartUploader()
 	if !ok {
 		return nil, fs.ErrUnsupported
@@ -226,6 +256,9 @@ func (adapter *StorageAdapter) AccessURL(
 	path string,
 	expires time.Duration,
 ) (string, error) {
+	if adapter == nil || adapter.st == nil {
+		return "", fs.ErrUnsupported
+	}
 	var opts []fs.URLOption
 	if expires > 0 {
 		opts = append(opts, fs.WithExpires(expires))
@@ -235,12 +268,15 @@ func (adapter *StorageAdapter) AccessURL(
 
 // ParsePath 从完整访问 URL 或相对路径提取规范化逻辑路径。
 func (adapter *StorageAdapter) ParsePath(rawURL string) (string, error) {
+	if adapter == nil || adapter.st == nil {
+		return "", fs.ErrUnsupported
+	}
 	return adapter.st.ParsePath(rawURL)
 }
 
 // SupportsDirectUpload 报告当前驱动是否支持指定模式的客户端直传。
 func (adapter *StorageAdapter) SupportsDirectUpload(mode domainModel.DirectUploadMode) bool {
-	if adapter.st == nil {
+	if adapter == nil || adapter.st == nil {
 		return false
 	}
 	caps := adapter.st.Capabilities()
@@ -261,6 +297,9 @@ func (adapter *StorageAdapter) SignPutURL(
 	contentType string,
 	expires time.Duration,
 ) (string, error) {
+	if adapter == nil || adapter.st == nil {
+		return "", fileErrors.ErrDirectUploadUnsupported.Wrap(fs.ErrUnsupported)
+	}
 	var opts []fs.URLOption
 	if contentType != "" {
 		opts = append(opts, fs.WithContentType(contentType))
@@ -283,6 +322,9 @@ func (adapter *StorageAdapter) SignPostPolicy(
 	ctx context.Context,
 	req domainPort.PostPolicyRequest,
 ) (*domainPort.PostPolicy, error) {
+	if adapter == nil || adapter.st == nil {
+		return nil, fileErrors.ErrDirectUploadUnsupported.Wrap(fs.ErrUnsupported)
+	}
 	var opts []fs.PostPolicyOption
 	if req.Expires > 0 {
 		opts = append(opts, fs.WithExpires(req.Expires))

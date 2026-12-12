@@ -241,3 +241,69 @@ func TestOpenRejectsInvalidAccessModeAndDriver(t *testing.T) {
 	_, err = storage.Open(cfg, nil)
 	require.ErrorContains(t, err, "unknown storage driver")
 }
+
+func TestParsePathRespectsSubPathWithCDNDomain(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		cdnDomain string
+		wantURL   string
+		outside   string
+	}{
+		{
+			name:      "host only CDN",
+			cdnDomain: "https://cdn.example.com",
+			wantURL:   "https://cdn.example.com/tenant-a/docs/hello.txt",
+			outside:   "https://cdn.example.com/tenant-b/secret.txt",
+		},
+		{
+			name:      "path prefixed CDN",
+			cdnDomain: "https://cdn.example.com/static",
+			wantURL:   "https://cdn.example.com/static/tenant-a/docs/hello.txt",
+			outside:   "https://cdn.example.com/static/tenant-b/secret.txt",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &config.Config{}
+			cfg.Storage.Driver = "memory"
+			cfg.Storage.SubPath = "tenant-a"
+			cfg.Storage.CdnDomain = tc.cdnDomain
+			cfg.Monitor.Enabled = new(false)
+
+			st, err := storage.Open(cfg, nil)
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, st.Close()) })
+
+			u, err := st.URL(t.Context(), "docs/hello.txt")
+			require.NoError(t, err)
+			require.Equal(t, tc.wantURL, u)
+
+			parsed, err := st.ParsePath(u)
+			require.NoError(t, err)
+			require.Equal(t, "docs/hello.txt", parsed)
+
+			_, err = st.ParsePath(tc.outside)
+			require.ErrorIs(t, err, fs.ErrInvalidArgument)
+		})
+	}
+}
+
+func TestWithInternalEndpointDerivesPublicDomain(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Storage.Driver = "tx_cos"
+	cfg.Storage.TxCos.BucketURL = "https://pub-1250000000.cos.ap-guangzhou.myqcloud.com"
+	cfg.Storage.TxCos.InternalEndpoint = "https://pub-1250000000.cos-internal.ap-guangzhou.myqcloud.com"
+	cfg.Storage.TxCos.WithInternalEndpoint = true
+	cfg.Storage.TxCos.AccessKey = "sid"
+	cfg.Storage.TxCos.AccessSecret = "skey"
+	cfg.Storage.TxCos.AccessMode = "public-read"
+	cfg.Monitor.Enabled = new(false)
+
+	st, err := storage.Open(cfg, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, st.Close()) })
+
+	require.Equal(t, "https://pub-1250000000.cos.ap-guangzhou.myqcloud.com", st.CdnDomain())
+	u, err := st.URL(t.Context(), "docs/a.txt")
+	require.NoError(t, err)
+	require.Equal(t, "https://pub-1250000000.cos.ap-guangzhou.myqcloud.com/docs/a.txt", u)
+}

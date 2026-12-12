@@ -202,16 +202,29 @@ func (svc *fileApplicationService) Download(
 		effective     *fileModel.ByteRange
 	)
 	if byteRange != nil {
-		if byteRange.Offset < 0 || (totalSize > 0 && byteRange.Offset >= totalSize) ||
-			(totalSize == 0 && byteRange.Offset > 0) {
-			return nil, fileErrors.ErrFileInvalidRange
+		// RFC 9110: 空资源（0 字节）不存在任何可满足的字节区间，统一返回 416。
+		if totalSize == 0 {
+			return nil, &fileErrors.InvalidRangeError{TotalSize: 0}
 		}
-		offset = byteRange.Offset
-		remaining := totalSize - offset
-		if byteRange.Length < 0 || byteRange.Length > remaining {
-			contentLength = remaining
+		if byteRange.SuffixLength > 0 {
+			if byteRange.SuffixLength >= totalSize {
+				offset = 0
+				contentLength = totalSize
+			} else {
+				offset = totalSize - byteRange.SuffixLength
+				contentLength = byteRange.SuffixLength
+			}
 		} else {
-			contentLength = byteRange.Length
+			if byteRange.Offset < 0 || byteRange.Offset >= totalSize {
+				return nil, &fileErrors.InvalidRangeError{TotalSize: totalSize}
+			}
+			offset = byteRange.Offset
+			remaining := totalSize - offset
+			if byteRange.Length < 0 || byteRange.Length > remaining {
+				contentLength = remaining
+			} else {
+				contentLength = byteRange.Length
+			}
 		}
 		isPartial = true
 		effective = &fileModel.ByteRange{

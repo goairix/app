@@ -28,7 +28,7 @@ type File struct {
 }
 
 // UploadInput 描述与传输协议无关的普通文件上传输入。
-// 调用方负责在上传结束后关闭底层读取流。
+// Size 必须为 >= 0 的精确字节数；调用方负责在上传结束后关闭底层读取流。
 type UploadInput struct {
 	Filename    string
 	Size        int64
@@ -37,10 +37,12 @@ type UploadInput struct {
 }
 
 // ByteRange 描述按字节范围读取文件的区间。
-// Length < 0 表示从 Offset 读取至文件末尾。
+// 当 SuffixLength > 0 时表示 RFC 9110 后缀范围（读取末尾 SuffixLength 字节）；
+// 否则从 Offset 开始读取 Length 字节（Length < 0 表示读取至文件末尾）。
 type ByteRange struct {
-	Offset int64
-	Length int64
+	Offset       int64
+	Length       int64
+	SuffixLength int64
 }
 
 // NewFile 创建文件领域模型（仅保存逻辑存储路径）。

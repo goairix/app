@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,9 +21,18 @@ const (
 	// defaultMultipartStateTTL 为 Redis 中的本地分片状态设置兜底过期时间，防止异常崩溃永久残留。
 	defaultMultipartStateTTL = 7 * 24 * time.Hour
 	scanBatchSize            = 100
+	redisMetaField           = "meta"
+	redisPartFieldPrefix     = "part:"
 )
 
+type multipartMeta struct {
+	Path       string    `json:"path"`
+	UploadID   string    `json:"upload_id"`
+	CreateTime time.Time `json:"create_time"`
+}
+
 // RedisMultipartStorage 基于项目 Redis 客户端实现 fs/v2 本地驱动的分片状态存储。
+// 采用 Redis Hash（meta + part:<number>）按分片粒度写入，避免多实例并发上传不同分片时整对象覆盖丢失状态。
 type RedisMultipartStorage struct {
 	client redis.Client
 	prefix string
@@ -62,7 +72,7 @@ func (s *RedisMultipartStorage) key(uploadID string) (string, error) {
 	return s.prefix + uploadID, nil
 }
 
-// Save 持久化分片上传状态（v2 local.MultipartState JSON 格式）。
+// Save 按 Hash 字段粒度持久化分片上传状态（meta + 各分片），并刷新兜底 TTL。
 func (s *RedisMultipartStorage) Save(ctx context.Context, upload *local.MultipartState) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -74,11 +84,31 @@ func (s *RedisMultipartStorage) Save(ctx context.Context, upload *local.Multipar
 	if err != nil {
 		return err
 	}
-	payload, err := json.Marshal(upload)
+
+	metaBytes, err := json.Marshal(multipartMeta{
+		Path:       upload.Path,
+		UploadID:   upload.UploadID,
+		CreateTime: upload.CreateTime,
+	})
 	if err != nil {
-		return fmt.Errorf("storage: marshal multipart state: %w", err)
+		return fmt.Errorf("storage: marshal multipart meta: %w", err)
 	}
-	return s.client.Set(ctx, key, payload, s.ttl).Err()
+
+	fields := make(map[string]any, len(upload.Parts)+1)
+	fields[redisMetaField] = metaBytes
+	for num, part := range upload.Parts {
+		partBytes, merr := json.Marshal(part)
+		if merr != nil {
+			return fmt.Errorf("storage: marshal multipart part %d: %w", num, merr)
+		}
+		fields[redisPartFieldPrefix+strconv.Itoa(num)] = partBytes
+	}
+
+	pipe := s.client.TxPipeline()
+	pipe.HSet(ctx, key, fields)
+	pipe.Expire(ctx, key, s.ttl)
+	_, err = pipe.Exec(ctx)
+	return err
 }
 
 // Get 读取分片上传状态，不存在时返回包装了 fs.ErrNotFound 的错误。
@@ -90,18 +120,51 @@ func (s *RedisMultipartStorage) Get(ctx context.Context, uploadID string) (*loca
 	if err != nil {
 		return nil, err
 	}
-	data, err := s.client.Get(ctx, key).Bytes()
+	return s.getByKey(ctx, key, uploadID)
+}
+
+func (s *RedisMultipartStorage) getByKey(
+	ctx context.Context,
+	key string,
+	uploadID string,
+) (*local.MultipartState, error) {
+	raw, err := s.client.HGetAll(ctx, key).Result()
 	if err != nil {
-		if errors.Is(err, goredis.Nil) {
-			return nil, fmt.Errorf("storage: upload %q: %w", uploadID, fs.ErrNotFound)
-		}
 		return nil, err
 	}
-	var state local.MultipartState
-	if err = json.Unmarshal(data, &state); err != nil {
-		return nil, fmt.Errorf("storage: unmarshal multipart state %q: %w", uploadID, err)
+	if len(raw) == 0 {
+		return nil, fmt.Errorf("storage: upload %q: %w", uploadID, fs.ErrNotFound)
 	}
-	return &state, nil
+	metaStr, ok := raw[redisMetaField]
+	if !ok {
+		return nil, fmt.Errorf("storage: corrupt multipart state %q: %w", uploadID, fs.ErrNotFound)
+	}
+	var meta multipartMeta
+	if err = json.Unmarshal([]byte(metaStr), &meta); err != nil {
+		return nil, fmt.Errorf("storage: unmarshal multipart meta %q: %w", uploadID, err)
+	}
+	state := &local.MultipartState{
+		Path:       meta.Path,
+		UploadID:   meta.UploadID,
+		CreateTime: meta.CreateTime,
+		Parts:      make(map[int]local.PartState, len(raw)-1),
+	}
+	for field, val := range raw {
+		numStr, isPart := strings.CutPrefix(field, redisPartFieldPrefix)
+		if !isPart {
+			continue
+		}
+		num, perr := strconv.Atoi(numStr)
+		if perr != nil {
+			continue
+		}
+		var part local.PartState
+		if uerr := json.Unmarshal([]byte(val), &part); uerr != nil {
+			return nil, fmt.Errorf("storage: unmarshal multipart part %d: %w", num, uerr)
+		}
+		state.Parts[num] = part
+	}
+	return state, nil
 }
 
 // Delete 幂等删除分片上传状态。
@@ -128,18 +191,15 @@ func (s *RedisMultipartStorage) List(ctx context.Context) ([]*local.MultipartSta
 	}
 	uploads := make([]*local.MultipartState, 0, len(keys))
 	for _, key := range keys {
-		data, gerr := s.client.Get(ctx, key).Bytes()
+		uploadID := strings.TrimPrefix(key, s.prefix)
+		state, gerr := s.getByKey(ctx, key, uploadID)
 		if gerr != nil {
-			if errors.Is(gerr, goredis.Nil) {
+			if errors.Is(gerr, fs.ErrNotFound) {
 				continue
 			}
 			return nil, gerr
 		}
-		var state local.MultipartState
-		if uerr := json.Unmarshal(data, &state); uerr != nil {
-			continue
-		}
-		uploads = append(uploads, &state)
+		uploads = append(uploads, state)
 	}
 	return uploads, nil
 }

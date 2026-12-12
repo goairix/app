@@ -270,22 +270,47 @@ func (s *Storage) ParsePath(raw string) (string, error) {
 	if !strings.Contains(trimmed, "://") {
 		return fs.CleanPath(trimmed)
 	}
-	if s != nil && s.cdnDomain != "" {
-		if after, ok := strings.CutPrefix(trimmed, s.cdnDomain+"/"); ok {
-			if idx := strings.IndexAny(after, "?#"); idx >= 0 {
-				after = after[:idx]
-			}
-			return fs.CleanPath(after)
-		}
-	}
+
+	normalized := s.stripCDNPathPrefix(trimmed)
 	if s != nil && s.driver != nil {
 		if resolver, ok := fs.AsURLResolver(s.driver); ok {
-			return resolver.ParsePath(trimmed)
+			return resolver.ParsePath(normalized)
 		}
 	}
-	parsed, err := url.Parse(trimmed)
+
+	parsed, err := url.Parse(normalized)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return "", fmt.Errorf("storage: invalid url %q: %w", raw, fs.ErrInvalidArgument)
 	}
 	return fs.CleanPath(strings.TrimPrefix(parsed.Path, "/"))
+}
+
+// stripCDNPathPrefix 仅当 cdnDomain 带有路径前缀（如 https://cdn.example.com/static）且匹配时，
+// 剥离该 CDN 路径前缀并保留标准 URL 结构，以便继续交由驱动 URLResolver.ParsePath 执行 SubPath 隔离校验。
+func (s *Storage) stripCDNPathPrefix(rawURL string) string {
+	if s == nil || s.cdnDomain == "" {
+		return rawURL
+	}
+	cdn, err := url.Parse(s.cdnDomain)
+	if err != nil || cdn.Scheme == "" || cdn.Host == "" {
+		return rawURL
+	}
+	cdnPath := strings.Trim(cdn.Path, "/")
+	if cdnPath == "" {
+		return rawURL
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil || !strings.EqualFold(u.Host, cdn.Host) {
+		return rawURL
+	}
+	p := strings.TrimPrefix(u.Path, "/")
+	switch {
+	case p == cdnPath:
+		u.Path = "/"
+	case strings.HasPrefix(p, cdnPath+"/"):
+		u.Path = "/" + strings.TrimPrefix(p, cdnPath+"/")
+	default:
+		return rawURL
+	}
+	return u.String()
 }

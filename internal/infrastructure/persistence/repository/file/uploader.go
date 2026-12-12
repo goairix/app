@@ -163,10 +163,15 @@ func (repo *uploaderRepository) CreateDirectUpload(ctx context.Context, du *mode
 func (repo *uploaderRepository) LockPendingDirectUpload(
 	ctx context.Context,
 	ticketID string,
+	skipBusy bool,
 ) (*model.DirectUpload, error) {
 	var row file.DirectUpload
-	err := repo.txManager.GetTx(ctx).
-		Clauses(clause.Locking{Strength: "UPDATE"}).
+	lock := clause.Locking{Strength: "UPDATE"}
+	db := repo.txManager.GetTx(ctx)
+	if skipBusy && db.Name() == "postgres" {
+		lock.Options = "SKIP LOCKED"
+	}
+	err := db.Clauses(lock).
 		Where("ticket_id = ? AND status = ?", ticketID, model.DirectUploadPending).
 		Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -190,9 +195,28 @@ func (repo *uploaderRepository) LockPendingDirectUpload(
 	}, nil
 }
 
+func (repo *uploaderRepository) CleanupDirectUploadCandidates(
+	ctx context.Context,
+	now time.Time,
+	after string,
+	limit int,
+) ([]string, error) {
+	var ids []string
+	err := repo.txManager.GetTx(ctx).Model(&file.DirectUpload{}).
+		Where("status = ? AND expires_at <= ? AND ticket_id > ?", model.DirectUploadPending, now, after).
+		Order("ticket_id").
+		Limit(limit).
+		Pluck("ticket_id", &ids).Error
+	return ids, err
+}
+
 func (repo *uploaderRepository) SaveDirectUploadState(ctx context.Context, du *model.DirectUpload) error {
 	return repo.txManager.GetTx(ctx).
 		Model(&file.DirectUpload{}).
 		Where("ticket_id = ?", du.TicketID).
 		Updates(map[string]any{"status": du.Status}).Error
+}
+
+func (repo *uploaderRepository) DeleteDirectUpload(ctx context.Context, ticketID string) error {
+	return repo.txManager.GetTx(ctx).Where("ticket_id = ?", ticketID).Delete(&file.DirectUpload{}).Error
 }

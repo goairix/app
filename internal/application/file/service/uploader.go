@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -24,6 +25,8 @@ import (
 type UploaderApplicationService interface {
 	// CleanupExpiredMultipartUploads aborts inactive sessions before retiring their records.
 	CleanupExpiredMultipartUploads(ctx context.Context) error
+	// CleanupExpiredDirectUploads removes expired unconfirmed direct upload objects and retires their records.
+	CleanupExpiredDirectUploads(ctx context.Context) error
 	// UploadFile 普通文件上传（协议无关输入，落库失败时自动补偿清理存储对象）。
 	UploadFile(ctx context.Context, cmd command.UploadFileCommand) (*response.FileResponse, error)
 	// InitMultipartUpload 初始化分片上传会话。
@@ -412,9 +415,9 @@ func (svc *uploaderApplicationService) ConfirmDirectUpload(
 
 	var f *fileModel.File
 	var confirmErr error
-	var invalidObjectPath string
+	var cleanupObjectPath string
 	err := svc.txManager.Transaction(spanCtx, func(tx context.Context) error {
-		du, lerr := svc.directUploadRepository.LockPendingDirectUpload(tx, ticketID)
+		du, lerr := svc.directUploadRepository.LockPendingDirectUpload(tx, ticketID, false)
 		if lerr != nil {
 			return lerr
 		}
@@ -423,6 +426,8 @@ func (svc *uploaderApplicationService) ConfirmDirectUpload(
 		}
 		if du.Expired(time.Now()) {
 			du.Cancel()
+			// 超时未确认的直传对象可能已被客户端写入，需一并清理避免孤儿对象残留。
+			cleanupObjectPath = du.Path
 			confirmErr = fileErrors.ErrDirectUploadExpired
 			return svc.directUploadRepository.SaveDirectUploadState(tx, du)
 		}
@@ -436,10 +441,15 @@ func (svc *uploaderApplicationService) ConfirmDirectUpload(
 			return fileErrors.ErrDirectUploadConfirmFailed.Wrap(serr)
 		}
 
-		validated, verr := svc.uploaderService.ValidateConfirmedDirectUpload(tx, du, meta)
+		header, herr := svc.sniffObjectHeader(tx, du.Path, meta.Size)
+		if herr != nil {
+			return fileErrors.ErrDirectUploadConfirmFailed.Wrap(herr)
+		}
+
+		validated, verr := svc.uploaderService.ValidateConfirmedDirectUpload(tx, du, meta, header)
 		if verr != nil {
 			du.Cancel()
-			invalidObjectPath = du.Path
+			cleanupObjectPath = du.Path
 			confirmErr = verr
 			return svc.directUploadRepository.SaveDirectUploadState(tx, du)
 		}
@@ -454,8 +464,8 @@ func (svc *uploaderApplicationService) ConfirmDirectUpload(
 		f = validated
 		return nil
 	})
-	if invalidObjectPath != "" {
-		svc.compensateDelete(spanCtx, invalidObjectPath)
+	if cleanupObjectPath != "" {
+		svc.compensateDelete(spanCtx, cleanupObjectPath)
 	}
 	if err = errors.Join(confirmErr, err); err != nil {
 		logger.Error(spanCtx, "确认客户端直传失败", logger.ErrorField(err))
@@ -467,6 +477,32 @@ func (svc *uploaderApplicationService) ConfirmDirectUpload(
 	fileRes := &response.FileResponse{}
 	fileRes.FromDomainModel(f, resolveAccessURL(spanCtx, svc.storage, f.Path))
 	return fileRes, nil
+}
+
+func (svc *uploaderApplicationService) sniffObjectHeader(
+	ctx context.Context,
+	filePath string,
+	size int64,
+) ([]byte, error) {
+	if size <= 0 || svc.storage == nil {
+		return nil, nil
+	}
+	const sniffLen int64 = 512
+	readLen := min(size, sniffLen)
+	rc, err := svc.storage.Open(ctx, filePath, &fileModel.ByteRange{
+		Offset: 0,
+		Length: readLen,
+	})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rc.Close() }()
+	buf := make([]byte, readLen)
+	n, err := io.ReadFull(rc, buf)
+	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
+		return nil, err
+	}
+	return buf[:n], nil
 }
 
 func (svc *uploaderApplicationService) compensateDelete(ctx context.Context, filePath string) {

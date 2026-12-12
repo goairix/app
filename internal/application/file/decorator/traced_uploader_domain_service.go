@@ -90,8 +90,9 @@ func (t *TracedUploaderDomainService) ValidateConfirmedDirectUpload(
 	ctx context.Context,
 	du *fileModel.DirectUpload,
 	meta *filePort.ObjectMeta,
+	header []byte,
 ) (*fileModel.File, error) {
 	spanCtx, span := trace.Tracer().Start(ctx, t.baseSpan+".ValidateConfirmedDirectUpload")
 	defer span.End()
-	return t.inner.ValidateConfirmedDirectUpload(spanCtx, du, meta)
+	return t.inner.ValidateConfirmedDirectUpload(spanCtx, du, meta, header)
 }

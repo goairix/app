@@ -50,11 +50,12 @@ type UploaderDomainService interface {
 		fileSize int64,
 		mode model.DirectUploadMode,
 	) (*model.DirectUpload, error)
-	// ValidateConfirmedDirectUpload 根据存储侧真实对象元信息校验直传结果并构建文件模型。
+	// ValidateConfirmedDirectUpload 根据存储侧真实对象元信息与头部字节校验直传结果并构建文件模型。
 	ValidateConfirmedDirectUpload(
 		ctx context.Context,
 		du *model.DirectUpload,
 		meta *filePort.ObjectMeta,
+		header []byte,
 	) (*model.File, error)
 }
 
@@ -106,7 +107,7 @@ func (svc *uploaderDomainService) generateFilePath(ext string) (string, error) {
 // checkFileAllow 校验扩展名是否在允许列表且文件大小未超过限制。
 func (svc *uploaderDomainService) checkFileAllow(ext, mimeType string, size int64) error {
 	if size < 0 {
-		return errors.ErrFileSizeExceeded
+		return errors.ErrFileUploadFailed
 	}
 	trimmedExt := strings.ToLower(strings.TrimLeft(ext, "."))
 	mediaType := model.DetermineMediaType(trimmedExt, mimeType)
@@ -122,7 +123,7 @@ func (svc *uploaderDomainService) checkFileAllow(ext, mimeType string, size int6
 }
 
 func (svc *uploaderDomainService) UploadFile(ctx context.Context, input model.UploadInput) (*model.File, error) {
-	if input.Body == nil {
+	if input.Body == nil || input.Size < 0 {
 		return nil, errors.ErrFileUploadFailed
 	}
 
@@ -385,6 +386,7 @@ func (svc *uploaderDomainService) ValidateConfirmedDirectUpload(
 	_ context.Context,
 	du *model.DirectUpload,
 	meta *filePort.ObjectMeta,
+	header []byte,
 ) (*model.File, error) {
 	if du == nil || meta == nil {
 		return nil, errors.ErrDirectUploadConfirmFailed
@@ -393,6 +395,15 @@ func (svc *uploaderDomainService) ValidateConfirmedDirectUpload(
 	if mimeType == "" || mimeType == "application/octet-stream" {
 		if meta.ContentType != "" {
 			mimeType = meta.ContentType
+		}
+	}
+	if len(header) > 0 {
+		sniffed := http.DetectContentType(header)
+		if isDangerousContentMismatch(model.DetermineMediaType(du.Ext, mimeType), sniffed) {
+			return nil, errors.ErrFileInvalidType
+		}
+		if mimeType == "" || mimeType == "application/octet-stream" {
+			mimeType = sniffed
 		}
 	}
 	if err := svc.checkFileAllow(du.Ext, mimeType, meta.Size); err != nil {

@@ -218,7 +218,11 @@ func (r *memUploadRepo) CreateDirectUpload(_ context.Context, du *model.DirectUp
 	return nil
 }
 
-func (r *memUploadRepo) LockPendingDirectUpload(_ context.Context, ticketID string) (*model.DirectUpload, error) {
+func (r *memUploadRepo) LockPendingDirectUpload(
+	_ context.Context,
+	ticketID string,
+	_ bool,
+) (*model.DirectUpload, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	du, ok := r.direct[ticketID]
@@ -229,6 +233,27 @@ func (r *memUploadRepo) LockPendingDirectUpload(_ context.Context, ticketID stri
 	return &cp, nil
 }
 
+func (r *memUploadRepo) CleanupDirectUploadCandidates(
+	_ context.Context,
+	now time.Time,
+	after string,
+	limit int,
+) ([]string, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	ids := make([]string, 0)
+	for id, du := range r.direct {
+		if du.Status == model.DirectUploadPending && !now.Before(du.ExpiresAt) && id > after {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	if len(ids) > limit {
+		ids = ids[:limit]
+	}
+	return ids, nil
+}
+
 func (r *memUploadRepo) SaveDirectUploadState(_ context.Context, du *model.DirectUpload) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -237,11 +262,19 @@ func (r *memUploadRepo) SaveDirectUploadState(_ context.Context, du *model.Direc
 	return nil
 }
 
+func (r *memUploadRepo) DeleteDirectUpload(_ context.Context, ticketID string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.direct, ticketID)
+	return nil
+}
+
 type testFileStack struct {
-	fileApp   service.FileApplicationService
-	uploadApp service.UploaderApplicationService
-	fileRepo  *memFileRepo
-	events    *captureEventPublisher
+	fileApp    service.FileApplicationService
+	uploadApp  service.UploaderApplicationService
+	fileRepo   *memFileRepo
+	uploadRepo *memUploadRepo
+	events     *captureEventPublisher
 }
 
 func newTestFileStack(t *testing.T, st *storage.Storage) testFileStack {
@@ -269,10 +302,11 @@ func newTestFileStack(t *testing.T, st *storage.Storage) testFileStack {
 		policy,
 	)
 	return testFileStack{
-		fileApp:   fileApp,
-		uploadApp: uploadApp,
-		fileRepo:  fileRepo,
-		events:    events,
+		fileApp:    fileApp,
+		uploadApp:  uploadApp,
+		fileRepo:   fileRepo,
+		uploadRepo: uploadRepo,
+		events:     events,
 	}
 }
 
@@ -311,13 +345,20 @@ func TestUploadPathURLSeparationSniffingAndCompensation(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, res.Path, payload.FilePath)
 
-	// 2. HTML disguised as PNG is blocked by content sniffing.
+	// 2. HTML disguised as PNG is blocked by content sniffing; negative size is rejected.
 	_, err = uploadApp.UploadFile(ctx, command.UploadFileCommand{
 		Filename: "evil.png",
 		Size:     37,
 		Body:     strings.NewReader("<html><script>alert(1)</script></html>"),
 	})
 	require.ErrorIs(t, err, fileErrors.ErrFileInvalidType)
+
+	_, err = uploadApp.UploadFile(ctx, command.UploadFileCommand{
+		Filename: "neg.txt",
+		Size:     -1,
+		Body:     strings.NewReader("x"),
+	})
+	require.ErrorIs(t, err, fileErrors.ErrFileUploadFailed)
 
 	// 3. DB save failure compensates by deleting the uploaded storage object.
 	fileRepo.saveErr = errors.New("db down")
@@ -334,7 +375,7 @@ func TestUploadPathURLSeparationSniffingAndCompensation(t *testing.T) {
 	// Only the first valid file's top-level directory ("resources") should exist with 1 object.
 	require.Len(t, listed.Items, 1)
 
-	// 4. Download full and partial range, then delete removes both DB record and storage object.
+	// 4. Download full, partial range, suffix range, 0-byte range 416, then delete removes both DB and storage.
 	dl, err := fileApp.Download(ctx, res.ID.String(), &model.ByteRange{Offset: 3, Length: 4})
 	require.NoError(t, err)
 	chunk, err := io.ReadAll(dl.Body)
@@ -344,6 +385,26 @@ func TestUploadPathURLSeparationSniffingAndCompensation(t *testing.T) {
 	require.Equal(t, int64(4), dl.ContentLength)
 	require.Equal(t, int64(11), dl.TotalSize)
 	require.Equal(t, "name", string(chunk))
+
+	suffixDL, err := fileApp.Download(ctx, res.ID.String(), &model.ByteRange{SuffixLength: 3})
+	require.NoError(t, err)
+	suffixChunk, err := io.ReadAll(suffixDL.Body)
+	require.NoError(t, suffixDL.Body.Close())
+	require.NoError(t, err)
+	require.Equal(t, int64(8), suffixDL.Offset)
+	require.Equal(t, "1,a", string(suffixChunk))
+
+	emptyRes, err := uploadApp.UploadFile(ctx, command.UploadFileCommand{
+		Filename: "empty.txt",
+		Size:     0,
+		Body:     strings.NewReader(""),
+	})
+	require.NoError(t, err)
+	_, err = fileApp.Download(ctx, emptyRes.ID.String(), &model.ByteRange{Offset: 0, Length: 1})
+	var rangeErr *fileErrors.InvalidRangeError
+	require.ErrorAs(t, err, &rangeErr)
+	require.Zero(t, rangeErr.TotalSize)
+	require.NoError(t, fileApp.Delete(ctx, emptyRes.ID.String(), nil))
 
 	require.NoError(t, fileApp.Delete(ctx, res.ID.String(), nil))
 	exists, err := st.FS().Exists(ctx, res.Path)
@@ -468,6 +529,39 @@ func TestDirectUploadPutPostAndUnsupportedLocal(t *testing.T) {
 	postConfirmed, err := uploadApp.ConfirmDirectUpload(ctx, postCred.TicketID)
 	require.NoError(t, err)
 	require.Equal(t, uint64(8), postConfirmed.Size)
+
+	// Direct upload content sniffing blocks disguised HTML and cleans up the storage object.
+	evilCred, err := uploadApp.InitDirectUpload(ctx, command.InitDirectUploadCommand{
+		Filename: "fake.png",
+		FileSize: 38,
+		Mode:     model.DirectUploadModePut,
+	})
+	require.NoError(t, err)
+	require.NoError(t, st.FS().Put(ctx, evilCred.Path, strings.NewReader("<html><script>alert(1)</script></html>")))
+	_, err = uploadApp.ConfirmDirectUpload(ctx, evilCred.TicketID)
+	require.ErrorIs(t, err, fileErrors.ErrFileInvalidType)
+	exists, err := st.FS().Exists(ctx, evilCred.Path)
+	require.NoError(t, err)
+	require.False(t, exists)
+
+	// Expired unconfirmed direct uploads are cleaned up along with their orphan storage objects.
+	expCred, err := uploadApp.InitDirectUpload(ctx, command.InitDirectUploadCommand{
+		Filename: "abandoned.txt",
+		FileSize: 9,
+		Mode:     model.DirectUploadModePut,
+	})
+	require.NoError(t, err)
+	require.NoError(t, st.FS().Put(ctx, expCred.Path, strings.NewReader("abandoned")))
+	stack.uploadRepo.mu.Lock()
+	stack.uploadRepo.direct[expCred.TicketID].ExpiresAt = time.Now().Add(-time.Minute)
+	stack.uploadRepo.mu.Unlock()
+
+	require.NoError(t, uploadApp.CleanupExpiredDirectUploads(ctx))
+	exists, err = st.FS().Exists(ctx, expCred.Path)
+	require.NoError(t, err)
+	require.False(t, exists)
+	_, err = uploadApp.ConfirmDirectUpload(ctx, expCred.TicketID)
+	require.ErrorIs(t, err, fileErrors.ErrDirectUploadNotFound)
 
 	// 2. Local driver cleanly reports ErrDirectUploadUnsupported.
 	localDrv, err := local.New(local.Config{RootPath: t.TempDir()})
