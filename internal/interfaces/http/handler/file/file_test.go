@@ -151,14 +151,22 @@ func (s *stubUploaderAppService) InitDirectUpload(
 	cmd command.InitDirectUploadCommand,
 ) (*response.InitDirectUploadResponse, error) {
 	s.directReq = cmd
-	return &response.InitDirectUploadResponse{
+	res := &response.InitDirectUploadResponse{
 		TicketID:  "ticket-1",
 		Path:      "resources/2026/12/12/a.png",
 		Mode:      string(cmd.Mode),
 		URL:       "https://oss.example/signed",
 		Method:    http.MethodPut,
 		ExpiresAt: time.Now().Add(15 * time.Minute),
-	}, nil
+	}
+	if cmd.Mode == fileModel.DirectUploadModePost {
+		res.Method = http.MethodPost
+		res.Fields = map[string]string{
+			"key":    res.Path,
+			"policy": "encoded-policy",
+		}
+	}
+	return res, nil
 }
 
 func (s *stubUploaderAppService) ConfirmDirectUpload(_ context.Context, ticketID string) (*response.FileResponse, error) {
@@ -274,7 +282,7 @@ func TestUploaderHandlerAbortAndDirectUpload(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "u-1", stub.aborted)
 
-	// Direct init
+	// Direct init (PUT)
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest(
 		http.MethodPost,
@@ -286,6 +294,22 @@ func TestUploaderHandlerAbortAndDirectUpload(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	require.Equal(t, "a.png", stub.directReq.Filename)
 	require.Equal(t, fileModel.DirectUploadModePut, stub.directReq.Mode)
+
+	// Direct init (POST form policy)
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(
+		http.MethodPost,
+		"/v1/file/upload/direct/init",
+		strings.NewReader(`{"filename":"a.png","file_size":1024,"mode":"post"}`),
+	)
+	req.Header.Set("Content-Type", "application/json")
+	engine.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code)
+	var postResp api.Response[response.InitDirectUploadResponse]
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &postResp))
+	require.Equal(t, http.MethodPost, postResp.Data.Method)
+	require.Equal(t, "encoded-policy", postResp.Data.Fields["policy"])
+	require.Equal(t, fileModel.DirectUploadModePost, stub.directReq.Mode)
 
 	// Direct confirm
 	rec = httptest.NewRecorder()
