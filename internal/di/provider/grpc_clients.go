@@ -113,6 +113,12 @@ func (c *GRPCClients) dialLocked(name string) (*grpc.ClientConn, error) {
 }
 
 func (c *GRPCClients) dialDiscoveryLocked(serviceName string) (*grpc.ClientConn, error) {
+	if strings.TrimSpace(serviceName) == "" ||
+		serviceName != strings.TrimSpace(serviceName) ||
+		strings.ContainsAny(serviceName, "/ \t\r\n") ||
+		serviceName == "." || serviceName == ".." {
+		return nil, fmt.Errorf("%w: %q", rpc.ErrInvalidServiceName, serviceName)
+	}
 	if c.pool == nil {
 		discovery, backend, err := c.openDiscovery(c.cfg)
 		if err != nil {

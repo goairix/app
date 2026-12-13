@@ -204,6 +204,13 @@ func TestOutboundZeroConfigDiscovery(t *testing.T) {
 	require.Zero(t, builds, "discovery backend should be opened lazily")
 	require.Nil(t, clients.Conn("passport.AccountService"))
 
+	// Invalid service names must fail fast without opening the discovery backend.
+	_, err = clients.Dial("")
+	require.ErrorIs(t, err, rpc.ErrInvalidServiceName)
+	_, err = clients.Dial("bad/name")
+	require.ErrorIs(t, err, rpc.ErrInvalidServiceName)
+	require.Zero(t, builds, "invalid Dial must not open etcd backend")
+
 	conn1, err := clients.Dial("passport.AccountService")
 	require.NoError(t, err)
 	require.NotNil(t, conn1)
