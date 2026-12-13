@@ -150,8 +150,8 @@ github.com/goairix/registry/backend/etcd v0.1.0 h1:lBPSk8IyYC5SeMSX3FgpIM53hBT7j
 github.com/goairix/registry/backend/etcd v0.1.0/go.mod h1:xoCloteLcrpxOiX4JHDHZ8OrCYoNac+O1XJm/hXQaPo=
 github.com/goairix/registry/grpc v0.1.0 h1:eT0f4X/+iITTQeGziyeaMcKrX8VV/LuOijVB+dCSbc0=
 github.com/goairix/registry/grpc v0.1.0/go.mod h1:PCAHIBW/wmUFkem0Y3FB4E2AAJ3sBxOXr7cYqvJ/TIw=
-github.com/goairix/rpc v0.3.5 h1:1A6kTrgDqbpdhqCYWLRdmrRrqL7gHAnk35cg33Ah+fQ=
-github.com/goairix/rpc v0.3.5/go.mod h1:Bjg0a3JZl7WI3hb90ocufMx7XHl4xC8ahMZodJTZSTA=
+github.com/goairix/rpc v0.3.6 h1:/cRejAGWwc/ZvDLaeEJ2nQHn18hsqrPfDHTm/Ct6qVw=
+github.com/goairix/rpc v0.3.6/go.mod h1:Bjg0a3JZl7WI3hb90ocufMx7XHl4xC8ahMZodJTZSTA=
 github.com/goairix/wx/core/cache/redis v0.1.0 h1:kehtQd/LcMt4g1r1yZynrEnrLk8OAA+d+2oc/nsN7m0=
 github.com/goairix/wx/core/cache/redis v0.1.0/go.mod h1:SlqEbFgUycNaEriTtZU2+KAwGKlaBduDn3KGSUx0rIE=
 github.com/goairix/wx/v2 v2.5.3 h1:wldkz/qM6V2KUtMXhYd17tJ4oPOH6yfNNkfS9MncTOk=
