@@ -173,3 +173,51 @@ func TestOutboundTracePropagation(t *testing.T) {
 		})
 	}
 }
+
+func TestOutboundZeroConfigDiscovery(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Etcd.GRPC.Addr = "127.0.0.1:2379"
+	// No grpc_client.targets configured at all.
+
+	var builds, dials, closes int
+	closed := make(chan string, 4)
+	discover := func(*config.Config) (rpc.ServiceDiscovery, io.Closer, error) {
+		builds++
+		dial := func(name string, opts ...rpc.ServiceDiscoveryOption) (*grpc.ClientConn, error) {
+			dials++
+			b := manual.NewBuilderWithScheme("test")
+			b.CloseCallback = func() { closed <- name }
+			conn, err := rpc.NewServiceDiscovery(b).ServiceConn(name, opts...)
+			require.NoError(t, err)
+			conn.Connect()
+			return conn, nil
+		}
+		return discoverFunc(dial), closeFunc(func() error {
+			closes++
+			closed <- "backend"
+			return nil
+		}), nil
+	}
+
+	clients, err := newGRPCClients(cfg, nil, discover)
+	require.NoError(t, err)
+	require.Zero(t, builds, "discovery backend should be opened lazily")
+	require.Nil(t, clients.Conn("passport.AccountService"))
+
+	conn1, err := clients.Dial("passport.AccountService")
+	require.NoError(t, err)
+	require.NotNil(t, conn1)
+	require.Equal(t, conn1, clients.Conn("passport.AccountService"))
+
+	// Second Dial must reuse the cached connection via rpc.ClientPool.
+	conn2, err := clients.Dial("passport.AccountService")
+	require.NoError(t, err)
+	require.Equal(t, conn1, conn2)
+	require.Equal(t, 1, builds)
+	require.Equal(t, 1, dials)
+
+	require.NoError(t, clients.Close())
+	require.Equal(t, 1, closes)
+	require.Equal(t, "passport.AccountService", <-closed)
+	require.Equal(t, "backend", <-closed)
+}

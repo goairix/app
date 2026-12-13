@@ -165,7 +165,15 @@ grpc_client:
 
 	app, err := InitApp(t.Context())
 	require.NoError(t, err)
-	require.Nil(t, app.GRPCClients)
+	require.NotNil(t, app.GRPCClients)
+	require.Nil(t, app.GRPCClients.Conn("idle"))
+	require.Nil(t, app.GRPCClients.Conn("required"))
+	// Lazy Dial opens required without touching invalid idle targets.
+	conn, err := app.GRPCClients.Dial("required")
+	require.NoError(t, err)
+	require.NotNil(t, conn)
+	require.Equal(t, conn, app.GRPCClients.Conn("required"))
+	require.Nil(t, app.GRPCClients.Conn("idle"))
 	require.NoError(t, app.CloseResources(t.Context()))
 
 	app, err = InitAppWithTargets(t.Context(), []string{"required"})

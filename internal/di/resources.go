@@ -3,6 +3,7 @@ package di
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"go.uber.org/zap"
 
@@ -131,7 +132,8 @@ func provideStorage(
 }
 
 func provideGRPCClients(cfg *config.Config, req requirements, owner *lifetime) (*provider.GRPCClients, error) {
-	if len(req.targets) == 0 {
+	hasDiscovery := strings.Trim(cfg.Etcd.GRPC.Addr, " ,\t\r\n") != ""
+	if len(req.targets) == 0 && !hasDiscovery && len(cfg.GRPCClient.Targets) == 0 {
 		return nil, nil
 	}
 	clients, err := provider.NewGRPCClients(cfg, req.targets)
