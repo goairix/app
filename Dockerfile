@@ -2,8 +2,10 @@
 
 ARG GO_VERSION=1.26.11
 ARG ALPINE_VERSION=3.21
+ARG BUILDER_IMAGE=golang:${GO_VERSION}-alpine
+ARG RUNTIME_IMAGE=alpine:${ALPINE_VERSION}
 
-FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS builder
+FROM --platform=$BUILDPLATFORM ${BUILDER_IMAGE} AS builder
 
 ARG TARGETOS=linux
 ARG TARGETARCH
@@ -25,9 +27,14 @@ COPY . .
 RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w" -o /out/app .
 
-FROM alpine:${ALPINE_VERSION}
+FROM ${RUNTIME_IMAGE}
 
-RUN apk add --no-cache ca-certificates tzdata \
+ARG ALPINE_MIRROR=""
+
+RUN if [ -n "${ALPINE_MIRROR}" ]; then \
+        sed -i "s|dl-cdn.alpinelinux.org|${ALPINE_MIRROR}|g" /etc/apk/repositories; \
+    fi \
+    && apk add --no-cache ca-certificates tzdata \
     && addgroup -S app \
     && adduser -S -G app app
 
