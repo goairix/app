@@ -282,15 +282,28 @@ go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.11.3
 
 ### Docker 部署
 
-项目包含 `.dockerignore` 文件，可以构建 Docker 镜像：
+项目包含多阶段生产 `Dockerfile` 与 `.dockerignore`（非 root `app` 用户运行，默认暴露 `8080/3000/4000/5000`，并对 `SERVER_HEALTH_PORT` 执行 TCP 健康检查）。支持通过构建参数覆盖私有镜像仓库的基础镜像、Alpine 软件源与 Go 模块代理：
 
 ```bash
-# 构建镜像
+# 默认构建（本机架构）
 docker build -t app-service .
 
+# 自定义私有仓库基础镜像、Alpine 源与 GOPROXY
+docker build \
+  --build-arg BUILDER_IMAGE=harbor.corp.internal/base/golang:1.26.11-alpine \
+  --build-arg RUNTIME_IMAGE=harbor.corp.internal/base/alpine:3.21 \
+  --build-arg ALPINE_MIRROR=mirrors.aliyun.com \
+  --build-arg GOPROXY=https://goproxy.cn,direct \
+  -t app-service .
+
+# 或直接使用 goairix CLI 构建（支持多架构 --platform linux/amd64,linux/arm64）
+goairix build --tag v1.0.0 --builder-image harbor.corp.internal/base/golang:1.26.11-alpine --runtime-image harbor.corp.internal/base/alpine:3.21
+
 # 运行容器
-docker run -p 8080:8080 app-service
+docker run -p 8080:8080 -p 5000:5000 app-service
 ```
+
+可用构建参数：`BUILDER_IMAGE`（默认 `golang:${GO_VERSION}-alpine`）、`RUNTIME_IMAGE`（默认 `alpine:${ALPINE_VERSION}`）、`GO_VERSION`、`ALPINE_VERSION`、`ALPINE_MIRROR`、`GOPROXY`。
 
 ### 生产环境
 
