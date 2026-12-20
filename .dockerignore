@@ -1,7 +1,16 @@
+.git
+.gitignore
+.gitattributes
+.DS_Store
 /.idea
+/.vscode
+/.agents
 .env
 .env.*
 README.md
+AGENTS.md
+GEMINI.md
+CLAUDE.md
 Makefile
 Dockerfile
 docker-compose.*
@@ -10,4 +19,5 @@ dev-run.conf
 pre-commit
 /var/logs/*
 /var/tmp/*
+/uploads/*
 scripts
