@@ -147,13 +147,11 @@ func shutdown(
 		errs := make([]error, len(started))
 		var wg sync.WaitGroup
 		for i, svc := range started {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
+			wg.Go(func() {
 				if e := svc.Stop(stopCtx); e != nil {
 					errs[i] = fmt.Errorf("停止 %s: %w", svc.Name(), e)
 				}
-			}()
+			})
 		}
 		stopDone := make(chan struct{})
 		go func() {
