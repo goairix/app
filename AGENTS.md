@@ -2,6 +2,14 @@
 
 `github.com/goairix/app` 可以独立运行，也可以按配置接入配置中心、网关和可观测性组件。以下命令均在本仓库根目录执行。
 
+## 使用 Goairix CLI 技能（AI Agent 优先）
+
+在动手改造、扩展或排查之前，AI Agent 应优先读取并遵循 Goairix CLI 技能（[`.agents/skills/goairix-cli/SKILL.md`](.agents/skills/goairix-cli/SKILL.md) 及其 `references/` 参考手册）；若当前仓库尚未安装或版本落后，运行 `goairix skill install`（升级加 `--update`）获取最新内置技能。
+
+- **先用只读快照摸清全局**：优先执行 `goairix context --json` 一次性获取组件、模板新鲜度、Proto 契约、DDD/replace 违规与上层工作区信息；排查工具链用 `goairix doctor --json`。
+- **脚手架、生成与治理走 CLI**：新增业务模块用 `goairix module add <name>`、新增/发版 Proto 契约用 `goairix proto new|status|release`、追加组件用 `goairix add <component...>`、统一生成 Buf/Wire 用 `goairix gen`、DDD 与 `go.mod` 红线巡检用 `goairix check [--staged] [--json]`、安全升级模板用 `goairix upgrade --dry-run`、构建单/多架构镜像用 `goairix build --dry-run --json`（所有写操作先 `--dry-run` 预览）。
+- **多微服务联调遵循工作区技能**：若当前服务归属于上层 `goairix.stack.yaml` 工作区，跨服务 `api/` 联调一律用 `goairix stack link`（通过工作区 `go.work` 解析，严禁手写跨仓库 `go.mod replace`），启停与日志排查遵守技能中的非交互防阻塞红线。
+
 ## DDD 分层（强制）
 
 本项目采用领域驱动设计（DDD）。新增和修改业务代码时，必须先确定它属于哪个业务域、承担哪一层的职责。同一条业务规则由所属领域统一维护，HTTP、gRPC、WebSocket 和事件消费者通过应用用例复用它。
