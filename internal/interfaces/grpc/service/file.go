@@ -1,10 +1,11 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"time"
 
-	"github.com/goairix/rpc/metadata"
+	"github.com/goairix/rpc/naming"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -14,8 +15,9 @@ import (
 	"github.com/goairix/app/internal/infrastructure/config"
 )
 
+const defaultServiceVersion = "v1.0.0"
+
 type FileService struct {
-	metadata.UnimplementedServiceRegister
 	v1.UnimplementedFileServiceServer
 	commonV1.UnimplementedMetadataServiceServer
 	fileApplicationService fileApplicationService.FileApplicationService
@@ -29,24 +31,25 @@ func NewFileService(
 	}
 }
 
-func (svc *FileService) RegisterMetadata() metadata.ServiceRegisterMetadata {
+func (svc *FileService) RegisterMetadata() naming.Instance {
 	cfg := config.Current()
-	return metadata.ServiceRegisterMetadata{
-		AppName:     cfg.App.Name,
+	return naming.Instance{
 		ServiceName: "file.FileService",
-		Version:     metadata.DefaultVersion,
+		Version:     cmp.Or(cfg.App.Version, defaultServiceVersion),
 		Env:         cfg.App.Environment,
+		Weight:      naming.DefaultWeight,
 		Tags:        []string{"file", "uploader", "file.storage"},
 	}
 }
 
 func (svc *FileService) Metadata(_ context.Context, _ *commonV1.MetadataRequest) (*commonV1.MetadataResponse, error) {
+	cfg := config.Current()
 	meta := svc.RegisterMetadata()
 	return &commonV1.MetadataResponse{
 		Code:    commonV1.Code_SUCCESS,
 		Message: "success",
 		Metadata: &commonV1.Metadata{
-			AppName:     meta.AppName,
+			AppName:     cfg.App.Name,
 			ServiceName: meta.ServiceName,
 			Version:     meta.Version,
 			Env:         meta.Env,

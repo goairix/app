@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"os"
 	"time"
 
 	"github.com/goairix/rpc"
-	rpcConfig "github.com/goairix/rpc/config"
-	rpcLogger "github.com/goairix/rpc/logger"
-	"github.com/goairix/rpc/metadata"
 	"github.com/goairix/rpc/metrics"
+	"github.com/goairix/rpc/naming"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/propagation"
@@ -28,8 +28,8 @@ import (
 type Server struct {
 	config    *config.Config
 	handlers  *services.ServiceRegistry
-	transport rpc.LocalServer
-	services  []metadata.ServiceRegisterMetadata
+	transport rpc.Server
+	services  []naming.Instance
 	bound     string
 	serving   *server.Serving
 }
@@ -47,7 +47,7 @@ func (s *Server) IsEnabled() bool { return s.config.Server.GRPC.Enabled }
 func (s *Server) Name() string { return "gRPC" }
 
 // Services returns the logical discovery metadata of the handlers on this listener.
-func (s *Server) Services() []metadata.ServiceRegisterMetadata { return s.services }
+func (s *Server) Services() []naming.Instance { return s.services }
 
 // Serving reports readiness and the final Serve result.
 func (s *Server) Serving() *server.Serving { return s.serving }
@@ -60,7 +60,14 @@ func (s *Server) Addr() string {
 }
 
 func (s *Server) Start() error {
-	rpcLogger.Init(s.config.App.Environment == config.Prod)
+	isProd := s.config.App.Environment == config.Prod
+	var rpcLog *slog.Logger
+	if isProd {
+		rpcLog = slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	} else {
+		rpcLog = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	}
+
 	tracingOptions := []otelgrpc.Option{
 		otelgrpc.WithTracerProvider(trace.PropagationProvider()),
 		otelgrpc.WithMeterProvider(noop.NewMeterProvider()),
@@ -69,9 +76,12 @@ func (s *Server) Start() error {
 			propagation.Baggage{},
 		)),
 	}
+	var recorder *metrics.Recorder
 	if s.config.Monitor.IsEnabled() {
-		if err := metrics.SetMeter(telemetryMetrics.Meter(), s.config.App.Name); err != nil {
-			return fmt.Errorf("set gRPC meter: %w", err)
+		var err error
+		recorder, err = metrics.NewRecorder(telemetryMetrics.Meter(), s.config.App.Name)
+		if err != nil {
+			return fmt.Errorf("create gRPC metrics recorder: %w", err)
 		}
 		tracingOptions = nil // Use the providers installed at startup.
 	}
@@ -81,9 +91,11 @@ func (s *Server) Start() error {
 	}
 	s.bound = l.Addr().String()
 	handler := otelgrpc.NewServerHandler(tracingOptions...)
-	s.transport = rpc.NewLocalServer(
-		&rpcConfig.ServerConfig{ServiceAddr: s.bound},
-		rpc.WithServerGrpcServerOption(grpc.StatsHandler(handler)),
+	opts := []rpc.ServerOption{
+		rpc.WithAddress(s.bound),
+		rpc.WithLogger(rpcLog),
+		rpc.WithSanitizeErrors(isProd),
+		rpc.WithGRPCOptions(grpc.StatsHandler(handler)),
 		rpc.WithServerKeepalive(
 			keepalive.EnforcementPolicy{
 				MinTime:             20 * time.Second,
@@ -97,7 +109,14 @@ func (s *Server) Start() error {
 				Timeout:               20 * time.Second,
 			},
 		),
-	)
+	}
+	if recorder != nil {
+		opts = append(opts, rpc.WithMetrics(recorder))
+	}
+	s.transport, err = rpc.NewServer(opts...)
+	if err != nil {
+		return errors.Join(err, l.Close())
+	}
 	s.services, err = s.handlers.Bind(s.transport)
 	if err != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -108,4 +127,9 @@ func (s *Server) Start() error {
 	return nil
 }
 
-func (s *Server) Stop(ctx context.Context) error { return s.transport.Shutdown(ctx) }
+func (s *Server) Stop(ctx context.Context) error {
+	if s.transport == nil {
+		return nil
+	}
+	return s.transport.Shutdown(ctx)
+}

@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goairix/rpc/metadata"
+	"github.com/goairix/rpc/naming"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
@@ -129,7 +129,7 @@ func TestOutboundClientWithoutGRPCServer(t *testing.T) {
 				err = pub.PublishGRPC(
 					ctx,
 					listener.Addr().String(),
-					[]metadata.ServiceRegisterMetadata{{ServiceName: svcName}},
+					[]naming.Instance{{ServiceName: svcName}},
 					nil,
 				)
 				require.NoError(t, err)

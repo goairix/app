@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/goairix/rpc/metadata"
+	"github.com/goairix/rpc/naming"
 	"github.com/stretchr/testify/require"
 	pb "go.etcd.io/etcd/api/v3/etcdserverpb"
 	clientv3 "go.etcd.io/etcd/client/v3"
@@ -172,7 +172,7 @@ func TestGatewayAndGRPCRegistrationSwitches(t *testing.T) {
 			err = p.PublishGRPC(
 				ctx,
 				"127.0.0.1:3000",
-				[]metadata.ServiceRegisterMetadata{{ServiceName: "file.FileService"}},
+				[]naming.Instance{{ServiceName: "file.FileService"}},
 				nil,
 			)
 			require.NoError(t, err)
@@ -259,7 +259,7 @@ func TestPublishedEndpointsServeFromAdvertisedAddresses(t *testing.T) {
 			filev1.RegisterFileServiceServer(gs, file)
 			healthpb.RegisterHealthServer(gs, health.NewServer())
 			grpcBound := serveTestEndpoint(t, host, gs.Serve)
-			services := []metadata.ServiceRegisterMetadata{
+			services := []naming.Instance{
 				file.RegisterMetadata(),
 				{
 					ServiceName: "grpc.health.v1.Health",
@@ -274,12 +274,12 @@ func TestPublishedEndpointsServeFromAdvertisedAddresses(t *testing.T) {
 				require.NoError(t, p.Withdraw(c))
 			})
 			require.NoError(t, p.PublishHTTP(ctx, httpBound))
-			changes := make(chan metadata.ServiceMetadata, 8)
+			changes := make(chan naming.Instance, 8)
 			err = p.PublishGRPC(
 				ctx,
 				grpcBound,
 				services,
-				func(m metadata.ServiceMetadata) { changes <- m },
+				func(m naming.Instance) { changes <- m },
 			)
 			require.NoError(t, err)
 
@@ -293,7 +293,7 @@ func TestPublishedEndpointsServeFromAdvertisedAddresses(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, entries.Kvs, 3)
 			var httpAddr, grpcAddr, fileKey string
-			var fileState metadata.ServiceMetadata
+			var fileState naming.Instance
 			for _, kv := range entries.Kvs {
 				require.NotZero(t, kv.Lease)
 				key := string(kv.Key)
@@ -311,10 +311,10 @@ func TestPublishedEndpointsServeFromAdvertisedAddresses(t *testing.T) {
 					httpAddr = fmt.Sprintf("%s:%d", record.Host, record.Port)
 					checkPublishedAddr(t, host, httpBound, httpAddr)
 				} else {
-					var m metadata.ServiceMetadata
-					require.NoError(t, m.Unmarshal(kv.Value))
-					require.Equal(t, prefix+"/grpc/"+m.ServiceName+"/"+m.InstanceID, key)
-					require.NotEmpty(t, m.InstanceID)
+					var m naming.Instance
+					require.NoError(t, json.Unmarshal(kv.Value, &m))
+					require.Equal(t, prefix+"/grpc/"+m.ServiceName+"/"+m.ID, key)
+					require.NotEmpty(t, m.ID)
 					checkPublishedAddr(t, host, grpcBound, m.Address)
 					switch m.ServiceName {
 					case "file.FileService":
@@ -367,12 +367,14 @@ func TestPublishedEndpointsServeFromAdvertisedAddresses(t *testing.T) {
 			require.Len(t, entries.Kvs, 3, "discovery-only client must not publish")
 			require.NoError(t, clientPubs.Withdraw(ctx))
 
-			fileState.Status, fileState.Weight = metadata.ServiceStatusDown, 17
-			_, err = observer.Put(ctx, fileKey, fileState.String(), clientv3.WithIgnoreLease())
+			fileState.Status, fileState.Weight = naming.StatusDown, 17
+			encodedState, err := json.Marshal(fileState)
+			require.NoError(t, err)
+			_, err = observer.Put(ctx, fileKey, string(encodedState), clientv3.WithIgnoreLease())
 			require.NoError(t, err)
 			select {
 			case observed := <-changes:
-				require.Equal(t, fileState.InstanceID, observed.InstanceID)
+				require.Equal(t, fileState.ID, observed.ID)
 				require.Equal(t, fileState.Status, observed.Status)
 				require.Equal(t, fileState.Weight, observed.Weight)
 			case <-ctx.Done():
@@ -534,7 +536,7 @@ func TestPartialGRPCPublicationRollsBackHTTPAndGRPCLeases(t *testing.T) {
 		result <- p.PublishGRPC(
 			publication,
 			"127.0.0.1:9090",
-			[]metadata.ServiceRegisterMetadata{{ServiceName: "file.FileService"}, {ServiceName: "blocked"}},
+			[]naming.Instance{{ServiceName: "file.FileService"}, {ServiceName: "blocked"}},
 			nil,
 		)
 	}()

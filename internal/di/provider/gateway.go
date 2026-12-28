@@ -26,7 +26,7 @@ func (p *Publications) PublishHTTP(ctx context.Context, bound string) error {
 			Name:      cfg.App.Name,
 		},
 		Address:  addr,
-		Status:   "up",
+		Status:   registry.StatusUp,
 		Weight:   1,
 		Version:  cmp.Or(cfg.App.Version, cfg.Monitor.ServiceVersion),
 		Metadata: map[string]string{"protocol": "http", "env": cfg.App.Environment},

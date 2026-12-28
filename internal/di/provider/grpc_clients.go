@@ -4,17 +4,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/goairix/rpc"
+	"github.com/goairix/rpc/naming"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/keepalive"
 
 	"github.com/goairix/app/internal/infrastructure/config"
@@ -22,21 +21,20 @@ import (
 )
 
 // GRPCClients manages outbound gRPC connections with lazy service-registry discovery
-// backed by rpc.ClientPool and optional explicit grpc_client.targets overrides.
+// backed by rpc.Client and optional explicit grpc_client.targets overrides.
 type GRPCClients struct {
 	cfg           *config.Config
-	fixedOptions  []grpc.DialOption
-	discoveryOpts []rpc.ServiceDiscoveryOption
-	openDiscovery func(*config.Config) (rpc.ServiceDiscovery, io.Closer, error)
+	clientOpts    []rpc.ClientOption
+	openDiscovery func(*config.Config, []rpc.ClientOption) (rpc.Client, io.Closer, error)
 
-	mu       sync.Mutex
-	conns    map[string]*grpc.ClientConn // key -> conn (both fixed and discovery aliases)
-	fixed    map[string]*grpc.ClientConn // fixed-mode conns owned directly by GRPCClients
-	pool     rpc.ClientPool              // discovery-mode conns cached and owned by rpc.ClientPool
-	backend  io.Closer
-	closed   bool
-	once     sync.Once
-	closeErr error
+	mu              sync.Mutex
+	conns           map[string]*grpc.ClientConn // key -> conn (both fixed and discovery aliases)
+	fixedClient     rpc.Client                  // fixed-mode conns owned by rpc.Client
+	discoveryClient rpc.Client                  // discovery-mode conns cached and owned by rpc.Client
+	backend         io.Closer
+	closed          bool
+	once            sync.Once
+	closeErr        error
 }
 
 // Conn returns an already-opened connection for name, or nil if name has not been opened yet.
@@ -52,7 +50,7 @@ func (c *GRPCClients) Conn(name string) *grpc.ClientConn {
 // Dial returns a cached *grpc.ClientConn for name or opens one lazily:
 //  1. If grpc_client.targets.<name> is configured, honors its explicit fixed or discovery settings.
 //  2. Otherwise, if etcd.grpc.addr is configured, discovers <name> directly via the service registry
-//     and caches the connection in rpc.ClientPool.
+//     and caches the connection in rpc.Client.
 //  3. Otherwise returns an error without having blocked application startup.
 func (c *GRPCClients) Dial(name string) (*grpc.ClientConn, error) {
 	if c == nil {
@@ -65,7 +63,7 @@ func (c *GRPCClients) Dial(name string) (*grpc.ClientConn, error) {
 
 func (c *GRPCClients) dialLocked(name string) (*grpc.ClientConn, error) {
 	if c.closed {
-		return nil, rpc.ErrClientPoolClosed
+		return nil, rpc.ErrClientClosed
 	}
 	if conn, ok := c.conns[name]; ok {
 		return conn, nil
@@ -78,15 +76,10 @@ func (c *GRPCClients) dialLocked(name string) (*grpc.ClientConn, error) {
 		target := c.cfg.GRPCClient.Targets[name]
 		switch target.Mode {
 		case "fixed":
-			endpoint := url.URL{
-				Scheme: "passthrough",
-				Path:   "/" + target.Address,
-			}
-			conn, err := grpc.NewClient(endpoint.String(), c.fixedOptions...)
+			conn, err := c.fixedClient.DialAddress(target.Address, rpc.WithDialGRPCOptions(grpc.WithNoProxy()))
 			if err != nil {
 				return nil, fmt.Errorf("open grpc_client.targets.%s: %w", name, err)
 			}
-			c.fixed[name] = conn
 			c.conns[name] = conn
 			return conn, nil
 		case "discovery":
@@ -113,24 +106,21 @@ func (c *GRPCClients) dialLocked(name string) (*grpc.ClientConn, error) {
 }
 
 func (c *GRPCClients) dialDiscoveryLocked(serviceName string) (*grpc.ClientConn, error) {
-	if strings.TrimSpace(serviceName) == "" ||
-		serviceName != strings.TrimSpace(serviceName) ||
-		strings.ContainsAny(serviceName, "/ \t\r\n") ||
-		serviceName == "." || serviceName == ".." {
-		return nil, fmt.Errorf("%w: %q", rpc.ErrInvalidServiceName, serviceName)
+	if err := naming.ValidateServiceName(serviceName); err != nil {
+		return nil, err
 	}
-	if c.pool == nil {
-		discovery, backend, err := c.openDiscovery(c.cfg)
+	if c.discoveryClient == nil {
+		client, backend, err := c.openDiscovery(c.cfg, c.clientOpts)
 		if err != nil {
 			return nil, err
 		}
+		c.discoveryClient = client
 		c.backend = backend
-		c.pool = rpc.NewClientPool(discovery, c.discoveryOpts...)
 	}
-	return c.pool.Get(serviceName)
+	return c.discoveryClient.Conn(serviceName)
 }
 
-// Close shuts down every fixed ClientConn, the discovery ClientPool, and their shared backend, once.
+// Close shuts down every fixed ClientConn, the discovery rpc.Client, and their shared backend, once.
 func (c *GRPCClients) Close() error {
 	if c == nil {
 		return nil
@@ -138,23 +128,23 @@ func (c *GRPCClients) Close() error {
 	c.once.Do(func() {
 		c.mu.Lock()
 		c.closed = true
-		fixed := c.fixed
-		pool := c.pool
+		fixedClient := c.fixedClient
+		discoveryClient := c.discoveryClient
 		backend := c.backend
-		c.fixed = nil
+		c.fixedClient = nil
 		c.conns = nil
-		c.pool = nil
+		c.discoveryClient = nil
 		c.backend = nil
 		c.mu.Unlock()
 
 		var errs []error
-		for name, conn := range fixed {
-			if err := conn.Close(); err != nil {
-				errs = append(errs, fmt.Errorf("close grpc_client.targets.%s: %w", name, err))
+		if fixedClient != nil {
+			if err := fixedClient.Close(); err != nil {
+				errs = append(errs, err)
 			}
 		}
-		if pool != nil {
-			if err := pool.Close(); err != nil {
+		if discoveryClient != nil {
+			if err := discoveryClient.Close(); err != nil {
 				errs = append(errs, err)
 			}
 		}
@@ -169,19 +159,28 @@ func (c *GRPCClients) Close() error {
 // NewGRPCClients prepares outbound gRPC clients and eagerly opens any declared startup names.
 // When names is empty, the returned handle still supports lazy discovery via Dial.
 func NewGRPCClients(cfg *config.Config, names []string) (*GRPCClients, error) {
-	return newGRPCClients(cfg, names, func(cfg *config.Config) (rpc.ServiceDiscovery, io.Closer, error) {
-		builder, backend, err := NewGRPCDiscovery(cfg)
-		if err != nil {
-			return nil, nil, err
-		}
-		return rpc.NewServiceDiscovery(builder), backend, nil
-	})
+	return newGRPCClients(
+		cfg,
+		names,
+		func(cfg *config.Config, opts []rpc.ClientOption) (rpc.Client, io.Closer, error) {
+			builder, backend, err := NewGRPCDiscovery(cfg)
+			if err != nil {
+				return nil, nil, err
+			}
+			clientOpts := append([]rpc.ClientOption{rpc.WithResolverBuilder(builder)}, opts...)
+			cli, err := rpc.NewClient(clientOpts...)
+			if err != nil {
+				return nil, nil, errors.Join(err, backend.Close())
+			}
+			return cli, backend, nil
+		},
+	)
 }
 
 func newGRPCClients(
 	cfg *config.Config,
 	names []string,
-	openDiscovery func(*config.Config) (rpc.ServiceDiscovery, io.Closer, error),
+	openDiscovery func(*config.Config, []rpc.ClientOption) (rpc.Client, io.Closer, error),
 ) (result *GRPCClients, err error) {
 	tracingOptions := []otelgrpc.Option{
 		otelgrpc.WithTracerProvider(trace.PropagationProvider()),
@@ -200,21 +199,21 @@ func newGRPCClients(
 		Timeout:             20 * time.Second,
 		PermitWithoutStream: true,
 	})
+	clientOpts := []rpc.ClientOption{
+		rpc.WithInsecure(),
+		rpc.WithLB(rpc.RoundRobin),
+		rpc.WithGRPCDialOptions(tracing, clientKeepalive),
+	}
+	fixedClient, err := rpc.NewClient(clientOpts...)
+	if err != nil {
+		return nil, err
+	}
 	clients := &GRPCClients{
-		cfg: cfg,
-		fixedOptions: []grpc.DialOption{
-			grpc.WithTransportCredentials(insecure.NewCredentials()),
-			grpc.WithNoProxy(),
-			tracing,
-			clientKeepalive,
-		},
-		discoveryOpts: []rpc.ServiceDiscoveryOption{
-			rpc.WithServiceDiscoveryLB(rpc.RoundRobin),
-			rpc.WithServiceDiscoveryGrpcDialOption(tracing, clientKeepalive),
-		},
+		cfg:           cfg,
+		clientOpts:    clientOpts,
 		openDiscovery: openDiscovery,
 		conns:         make(map[string]*grpc.ClientConn, len(names)),
-		fixed:         make(map[string]*grpc.ClientConn),
+		fixedClient:   fixedClient,
 	}
 	// Until the completed handle is returned, this constructor owns rollback on errors and panics.
 	defer func() {

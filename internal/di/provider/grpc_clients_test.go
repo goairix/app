@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -24,10 +25,61 @@ import (
 	"github.com/goairix/app/internal/infrastructure/config"
 )
 
-type discoverFunc func(name string, opts ...rpc.ServiceDiscoveryOption) (*grpc.ClientConn, error)
+type stubRPCClient struct {
+	mu     sync.Mutex
+	dial   func(name string, opts ...rpc.DialOption) (*grpc.ClientConn, error)
+	conns  map[string]*grpc.ClientConn
+	closed bool
+}
 
-func (f discoverFunc) ServiceConn(name string, opts ...rpc.ServiceDiscoveryOption) (*grpc.ClientConn, error) {
-	return f(name, opts...)
+func (c *stubRPCClient) Conn(name string, opts ...rpc.DialOption) (*grpc.ClientConn, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return nil, rpc.ErrClientClosed
+	}
+	if conn, ok := c.conns[name]; ok {
+		return conn, nil
+	}
+	conn, err := c.dial(name, opts...)
+	if err != nil {
+		return nil, err
+	}
+	if c.conns == nil {
+		c.conns = make(map[string]*grpc.ClientConn)
+	}
+	c.conns[name] = conn
+	return conn, nil
+}
+
+func (c *stubRPCClient) DialAddress(string, ...rpc.DialOption) (*grpc.ClientConn, error) {
+	return nil, errors.New("unexpected DialAddress on stub discovery client")
+}
+
+func (c *stubRPCClient) Remove(key string) error {
+	c.mu.Lock()
+	conn := c.conns[key]
+	delete(c.conns, key)
+	c.mu.Unlock()
+	if conn != nil {
+		return conn.Close()
+	}
+	return nil
+}
+
+func (c *stubRPCClient) Close() error {
+	c.mu.Lock()
+	c.closed = true
+	conns := c.conns
+	c.conns = nil
+	c.mu.Unlock()
+	var errs []error
+	for _, conn := range conns {
+		if err := conn.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 type closeFunc func() error
@@ -50,18 +102,20 @@ func TestOutboundDiscoveryOwnership(t *testing.T) {
 			var opened []*grpc.ClientConn
 			closed := make(chan string, 4)
 			fault := errors.New("dial failed")
-			discovery := func(*config.Config) (rpc.ServiceDiscovery, io.Closer, error) {
+			discovery := func(_ *config.Config, baseOpts []rpc.ClientOption) (rpc.Client, io.Closer, error) {
 				builds++
 				dial := func(
 					name string,
-					opts ...rpc.ServiceDiscoveryOption,
+					opts ...rpc.DialOption,
 				) (*grpc.ClientConn, error) {
 					if name == "broken" {
 						return nil, fault
 					}
 					b := manual.NewBuilderWithScheme("test")
 					b.CloseCallback = func() { closed <- name }
-					conn, err := rpc.NewServiceDiscovery(b).ServiceConn(name, opts...)
+					cli, err := rpc.NewClient(append([]rpc.ClientOption{rpc.WithResolverBuilder(b)}, baseOpts...)...)
+					require.NoError(t, err)
+					conn, err := cli.Conn(name, opts...)
 					require.NoError(t, err)
 					conn.Connect()
 					opened = append(opened, conn)
@@ -72,7 +126,7 @@ func TestOutboundDiscoveryOwnership(t *testing.T) {
 					closed <- "backend"
 					return nil
 				}
-				return discoverFunc(dial), closeFunc(closeBackend), nil
+				return &stubRPCClient{dial: dial}, closeFunc(closeBackend), nil
 			}
 			empty, err := newGRPCClients(cfg, nil, discovery)
 			require.NoError(t, err)
@@ -127,13 +181,17 @@ func TestOutboundTracePropagation(t *testing.T) {
 		"discovery": {Mode: "discovery", ServiceName: "test.Health"},
 	}
 	//nolint:unparam // A manual resolver has no backend to close.
-	discover := func(*config.Config) (rpc.ServiceDiscovery, io.Closer, error) {
+	discover := func(_ *config.Config, opts []rpc.ClientOption) (rpc.Client, io.Closer, error) {
 		builder := manual.NewBuilderWithScheme("test")
 		addresses := []resolver.Address{
 			{Addr: listener.Addr().String()},
 		}
 		builder.InitialState(resolver.State{Addresses: addresses})
-		return rpc.NewServiceDiscovery(builder), nil, nil
+		cli, err := rpc.NewClient(append([]rpc.ClientOption{rpc.WithResolverBuilder(builder)}, opts...)...)
+		if err != nil {
+			return nil, nil, err
+		}
+		return cli, nil, nil
 	}
 	state, err := trace.ParseTraceState("test=state")
 	require.NoError(t, err)
@@ -181,18 +239,20 @@ func TestOutboundZeroConfigDiscovery(t *testing.T) {
 
 	var builds, dials, closes int
 	closed := make(chan string, 4)
-	discover := func(*config.Config) (rpc.ServiceDiscovery, io.Closer, error) {
+	discover := func(_ *config.Config, baseOpts []rpc.ClientOption) (rpc.Client, io.Closer, error) {
 		builds++
-		dial := func(name string, opts ...rpc.ServiceDiscoveryOption) (*grpc.ClientConn, error) {
+		dial := func(name string, opts ...rpc.DialOption) (*grpc.ClientConn, error) {
 			dials++
 			b := manual.NewBuilderWithScheme("test")
 			b.CloseCallback = func() { closed <- name }
-			conn, err := rpc.NewServiceDiscovery(b).ServiceConn(name, opts...)
+			cli, err := rpc.NewClient(append([]rpc.ClientOption{rpc.WithResolverBuilder(b)}, baseOpts...)...)
+			require.NoError(t, err)
+			conn, err := cli.Conn(name, opts...)
 			require.NoError(t, err)
 			conn.Connect()
 			return conn, nil
 		}
-		return discoverFunc(dial), closeFunc(func() error {
+		return &stubRPCClient{dial: dial}, closeFunc(func() error {
 			closes++
 			closed <- "backend"
 			return nil
@@ -216,7 +276,7 @@ func TestOutboundZeroConfigDiscovery(t *testing.T) {
 	require.NotNil(t, conn1)
 	require.Equal(t, conn1, clients.Conn("passport.AccountService"))
 
-	// Second Dial must reuse the cached connection via rpc.ClientPool.
+	// Second Dial must reuse the cached connection via rpc.Client.
 	conn2, err := clients.Dial("passport.AccountService")
 	require.NoError(t, err)
 	require.Equal(t, conn1, conn2)

@@ -4,12 +4,13 @@ import (
 	"context"
 	"crypto/tls"
 	"io"
+	"maps"
 
 	"github.com/goairix/registry"
 	registryetcd "github.com/goairix/registry/backend/etcd"
 	registrygrpc "github.com/goairix/registry/grpc"
 	"github.com/goairix/rpc/endpoint"
-	"github.com/goairix/rpc/metadata"
+	"github.com/goairix/rpc/naming"
 	clientv3 "go.etcd.io/etcd/client/v3"
 	"google.golang.org/grpc/resolver"
 
@@ -46,8 +47,8 @@ func NewGRPCDiscovery(cfg *config.Config) (resolver.Builder, io.Closer, error) {
 func (p *Publications) PublishGRPC(
 	ctx context.Context,
 	bound string,
-	services []metadata.ServiceRegisterMetadata,
-	onChange func(metadata.ServiceMetadata),
+	services []naming.Instance,
+	onChange func(naming.Instance),
 ) error {
 	if p.grpc == nil {
 		return nil
@@ -59,21 +60,29 @@ func (p *Publications) PublishGRPC(
 	var opts []registry.RegisterOption
 	if onChange != nil {
 		opts = append(opts, registry.WithOnChange(func(v registry.Instance) {
-			onChange(metadata.ServiceMetadata{
+			onChange(naming.Instance{
+				ID:           v.ID,
 				ServiceName:  v.Name,
-				InstanceID:   v.ID,
 				Address:      v.Address,
 				Version:      v.Version,
 				Env:          v.Env,
-				Tags:         v.Tags,
-				Properties:   v.Properties,
 				Weight:       v.Weight,
-				Status:       metadata.ServiceStatus(v.Status),
+				Status:       naming.Status(v.Status),
+				Tags:         v.Tags,
+				Metadata:     v.Properties,
 				RegisterTime: v.RegisteredAt.Unix(),
 			})
 		}))
 	}
 	for _, m := range services {
+		weight := m.Weight
+		if weight <= 0 {
+			weight = naming.DefaultWeight
+		}
+		props := maps.Clone(m.Metadata)
+		if props == nil {
+			props = map[string]string{}
+		}
 		inst := registry.Instance{
 			Scope: registry.Scope{
 				Protocol:  registry.GRPC,
@@ -81,12 +90,12 @@ func (p *Publications) PublishGRPC(
 				Name:      m.ServiceName,
 			},
 			Address:    addr,
-			Status:     "up",
-			Weight:     100,
+			Status:     registry.StatusUp,
+			Weight:     weight,
 			Version:    m.Version,
 			Env:        m.Env,
 			Tags:       m.Tags,
-			Properties: map[string]string{},
+			Properties: props,
 		}
 		if err := p.register(ctx, p.grpc, inst, opts...); err != nil {
 			return err
