@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/goairix/app/internal/infrastructure/pkg/helper"
+	"github.com/goairix/app/internal/infrastructure/pkg/lifecycle"
 )
 
 // Serving reports readiness at the first Accept and termination when Serve returns.
@@ -105,6 +106,11 @@ func advertiseAddress(bound, configuredHost string, selectHost func(bool) (netip
 }
 
 func outboundAddress(ipv4 bool) (netip.Addr, error) {
+	if envIP := lifecycle.ResolveEnvAdvertiseIP(); envIP != "" {
+		if parsed, err := netip.ParseAddr(envIP); err == nil && parsed.Is4() == ipv4 {
+			return parsed, nil
+		}
+	}
 	if ipv4 {
 		ip, err := helper.OutboundIP()
 		if err != nil {

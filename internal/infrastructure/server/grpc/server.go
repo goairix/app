@@ -127,6 +127,14 @@ func (s *Server) Start() error {
 	return nil
 }
 
+// Drain 幂等触发 gRPC 健康检查 NOT_SERVING，在不中断在途 RPC 的前提下提前摘流。
+func (s *Server) Drain(ctx context.Context) error {
+	if s.transport == nil {
+		return nil
+	}
+	return s.transport.Drain(ctx)
+}
+
 func (s *Server) Stop(ctx context.Context) error {
 	if s.transport == nil {
 		return nil

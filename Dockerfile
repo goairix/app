@@ -106,6 +106,6 @@ USER app
 EXPOSE 8080 3000 4000 5000
 
 HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
-    CMD nc -z 127.0.0.1 "${SERVER_HEALTH_PORT:-5000}" || exit 1
+    CMD wget -qO- "http://127.0.0.1:${SERVER_HEALTH_PORT:-5000}/readyz" >/dev/null || exit 1
 
 ENTRYPOINT ["/app/app"]

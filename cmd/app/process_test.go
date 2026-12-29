@@ -105,6 +105,30 @@ func TestOptionalAppProcess(t *testing.T) {
 				case <-tick.C:
 				}
 			}
+			if scenario == "health" {
+				// 模拟 K8s preStop 调用 loopback POST /-/drain：/readyz 立即返回 503，/livez 仍返回 200。
+				client := &http.Client{Timeout: time.Second}
+				drainReq, reqErr := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+address+"/-/drain", nil)
+				require.NoError(t, reqErr)
+				drainResp, doErr := client.Do(drainReq)
+				require.NoError(t, doErr)
+				require.NoError(t, drainResp.Body.Close())
+				require.Equal(t, http.StatusOK, drainResp.StatusCode)
+
+				readyReq, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+"/readyz", nil)
+				require.NoError(t, reqErr)
+				readyResp, doErr := client.Do(readyReq)
+				require.NoError(t, doErr)
+				require.NoError(t, readyResp.Body.Close())
+				require.Equal(t, http.StatusServiceUnavailable, readyResp.StatusCode)
+
+				liveReq, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+"/livez", nil)
+				require.NoError(t, reqErr)
+				liveResp, doErr := client.Do(liveReq)
+				require.NoError(t, doErr)
+				require.NoError(t, liveResp.Body.Close())
+				require.Equal(t, http.StatusOK, liveResp.StatusCode)
+			}
 			require.NoError(t, cmd.Process.Signal(syscall.SIGTERM))
 			<-done
 			require.NoError(t, exitErr, readOutput())
@@ -194,14 +218,18 @@ func appProcessReady(scenario, dir, address string) bool {
 		logs, _ := os.ReadFile(filepath.Join(dir, "var", "logs", "process.log"))
 		return strings.Contains(string(logs), "Event consumer service started successfully")
 	case "health":
-		conn, err := net.DialTimeout("tcp4", address, 100*time.Millisecond)
-		if err != nil {
-			return false
+		client := &http.Client{Timeout: 200 * time.Millisecond}
+		for _, path := range []string{"/startupz", "/livez", "/readyz", "/health", "/healthz"} {
+			resp, err := client.Get("http://" + address + path)
+			if err != nil {
+				return false
+			}
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				return false
+			}
 		}
-		defer func() { _ = conn.Close() }()
-		_ = conn.SetDeadline(time.Now().Add(time.Second))
-		body, err := io.ReadAll(conn)
-		return err == nil && string(body) == "running"
+		return true
 	default:
 		client := &http.Client{Timeout: time.Second}
 		// An invalid login reaches the real Passport route without requiring a database row.

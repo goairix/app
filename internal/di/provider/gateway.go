@@ -6,6 +6,7 @@ import (
 
 	"github.com/goairix/registry"
 
+	"github.com/goairix/app/internal/infrastructure/pkg/lifecycle"
 	"github.com/goairix/app/internal/infrastructure/server"
 )
 
@@ -28,7 +29,7 @@ func (p *Publications) PublishHTTP(ctx context.Context, bound string) error {
 		Address:  addr,
 		Status:   registry.StatusUp,
 		Weight:   1,
-		Version:  cmp.Or(cfg.App.Version, cfg.Monitor.ServiceVersion),
+		Version:  lifecycle.ResolveServiceVersion(cmp.Or(cfg.App.Version, cfg.Monitor.ServiceVersion)),
 		Metadata: map[string]string{"protocol": "http", "env": cfg.App.Environment},
 	}
 	return p.register(ctx, p.http, inst)
