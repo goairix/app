@@ -69,7 +69,7 @@ type Manager struct {
 	drainMu       sync.Mutex // 串行化 BeginDrain 调用，保证已注册摘流钩子不重复执行且无并发竞态
 	drainedAt     time.Time
 	deregisterErr error
-	hasDeregWork  atomic.Bool
+	explicitDrain atomic.Bool
 	wasReady      atomic.Bool
 
 	shutdownOnce sync.Once
@@ -227,6 +227,7 @@ func (m *Manager) OnCleanup(name string, fn func(ctx context.Context) error) {
 // BeginDrain 幂等触发 Phase 1：状态单调切为 Draining，并发执行尚未执行的摘流钩子并记录完成时间。
 // 若 preStop 极早触发时部分 OnDeregister 尚未注册，后续 Shutdown 再次调用 BeginDrain 时会补执行剩余钩子并刷新计时。
 func (m *Manager) BeginDrain() {
+	m.explicitDrain.Store(true)
 	m.beginDrain(context.Background())
 }
 
@@ -250,7 +251,6 @@ func (m *Manager) beginDrain(parent context.Context) {
 	m.mu.Unlock()
 
 	if len(pending) > 0 {
-		m.hasDeregWork.Store(true)
 		ctx, cancel := context.WithTimeout(parent, m.opts.DeregisterTimeout)
 		err := runHooksParallel(ctx, "deregister", pending)
 		cancel()
@@ -286,8 +286,9 @@ func (m *Manager) ShutdownWithContext(ctx context.Context) error {
 		}
 		m.drainMu.Unlock()
 
-		// Phase 2: 仅当服务曾就绪或执行过摘流钩子时，补足剩余的路由传播静默期（避免与 preStop 重复睡眠）。
-		if (m.wasReady.Load() || m.hasDeregWork.Load()) && m.opts.DrainPropagationWait > 0 {
+		// Phase 2: 仅当服务曾就绪或外部主动触发过摘流时，补足剩余的路由传播静默期（避免与 preStop 重复睡眠；
+		// 启动中途失败回滚时直接跳过等待）。
+		if (m.wasReady.Load() || m.explicitDrain.Load()) && m.opts.DrainPropagationWait > 0 {
 			if remain := m.opts.DrainPropagationWait - elapsed; remain > 0 {
 				slog.Info("lifecycle: waiting for routing propagation", "wait", remain.String())
 				timer := time.NewTimer(remain)
@@ -299,7 +300,7 @@ func (m *Manager) ShutdownWithContext(ctx context.Context) error {
 			}
 		}
 
-		// Phase 3: 并发排空在途流量。
+		// Phase 3: 并发排空在途流量；当总 ctx 带截止时间时，为 Phase 4 预留尾部清理与遥测刷盘预算。
 		m.probe.SetState(StateStopping)
 		m.mu.Lock()
 		drainHooks := append([]Hook(nil), m.onDrain...)
@@ -307,7 +308,15 @@ func (m *Manager) ShutdownWithContext(ctx context.Context) error {
 		cleanupHooks := append([]Hook(nil), m.onCleanup...)
 		m.mu.Unlock()
 
-		drainCtx, drainCancel := context.WithTimeout(ctx, m.opts.IngressDrainTimeout)
+		drainBudget := m.opts.IngressDrainTimeout
+		if deadline, hasDeadline := ctx.Deadline(); hasDeadline {
+			remaining := max(0, time.Until(deadline))
+			reserve := min(m.opts.CleanupTimeout, remaining/4)
+			if maxDrain := max(0, remaining-reserve); drainBudget > maxDrain {
+				drainBudget = maxDrain
+			}
+		}
+		drainCtx, drainCancel := context.WithTimeout(ctx, drainBudget)
 		if err := runHooksParallel(drainCtx, "drain", drainHooks); err != nil {
 			errs = append(errs, err)
 		}

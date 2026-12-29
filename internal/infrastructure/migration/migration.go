@@ -3,6 +3,7 @@ package migration
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/go-gormigrate/gormigrate/v2"
@@ -22,6 +23,24 @@ func migrationLockName() string {
 	return "app"
 }
 
+// withMigrationLock 在 PostgreSQL 下通过独立物理连接的会话级 Advisory Lock 串行化迁移与种子数据写入，
+// 并将原始根 *gorm.DB 透传给回调，防止 gormigrate 污染 Statement.Table；非 PostgreSQL 方言直接执行。
+func withMigrationLock(ctx context.Context, gdb *gorm.DB, fn func(lockedDB *gorm.DB) error) error {
+	if gdb == nil {
+		return fmt.Errorf("migration db is nil")
+	}
+	if gdb.Dialector == nil || gdb.Name() != "postgres" {
+		return fn(gdb)
+	}
+	sqlDB, err := gdb.DB()
+	if err != nil {
+		return fmt.Errorf("get sql.DB for migration lock: %w", err)
+	}
+	return lifecycle.WithPGAdvisoryLock(ctx, sqlDB, migrationLockName(), func() error {
+		return fn(gdb)
+	})
+}
+
 // migrations returns each migration once for each startup, including after a failed attempt.
 func migrations() []*gormigrate.Migration {
 	return slices.Concat(permissionMigrations, userMigrations, fileMigrations)
@@ -37,10 +56,9 @@ func Migrate(ctx context.Context, tx transactions.TransactionManager) error {
 	}
 
 	// 自动迁移数据库表结构（PostgreSQL 环境下通过会话级 Advisory Lock 避免多副本并发 DDL 冲突）
-	err := lifecycle.WithPGAdvisoryLock(
+	err := withMigrationLock(
 		ctx,
 		tx.GetTx(ctx),
-		migrationLockName(),
 		func(lockedDB *gorm.DB) error {
 			return gormigrate.New(lockedDB, gormigrate.DefaultOptions, steps).Migrate()
 		},
@@ -82,10 +100,9 @@ func Rollback(ctx context.Context, tx transactions.TransactionManager, version .
 func Seed(ctx context.Context, tx transactions.TransactionManager) error {
 	logger.Info(ctx, "开始填充初始数据")
 
-	err := lifecycle.WithPGAdvisoryLock(
+	err := withMigrationLock(
 		ctx,
 		tx.GetTx(ctx),
-		migrationLockName(),
 		func(lockedDB *gorm.DB) error {
 			// 检查是否已有管理员用户
 			var count int64

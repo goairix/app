@@ -14,10 +14,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"gorm.io/gorm"
-	"gorm.io/gorm/clause"
-	"gorm.io/gorm/schema"
 )
 
 func TestProbeServerLifecycleAndDrainEndpoint(t *testing.T) {
@@ -171,12 +167,56 @@ func TestManagerSkipsPropagationWaitWhenNeverReady(t *testing.T) {
 		CleanupTimeout:        time.Second,
 	})
 
+	var deregCalled atomic.Int32
+	mgr.OnDeregister("publications-withdraw", func(context.Context) error {
+		deregCalled.Add(1)
+		return nil
+	})
+
 	start := time.Now()
 	if err := mgr.Shutdown(); err != nil {
 		t.Fatalf("Shutdown returned error: %v", err)
 	}
+	if deregCalled.Load() != 1 {
+		t.Fatalf("deregister calls = %d, want 1", deregCalled.Load())
+	}
 	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
 		t.Fatalf("expected immediate rollback shutdown before MarkReady, took %v", elapsed)
+	}
+}
+
+func TestManagerShutdownReservesCleanupBudgetWhenDrainTimesOut(t *testing.T) {
+	mgr := NewManager(Options{
+		DisableProbe:          true,
+		DrainPropagationWait:  -1,
+		IngressDrainTimeout:   2 * time.Second,
+		BackgroundWaitTimeout: 50 * time.Millisecond,
+		CleanupTimeout:        200 * time.Millisecond,
+	})
+	mgr.MarkReady()
+
+	mgr.OnDrain("stalled-http", func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	var flushAlive, cleanupAlive atomic.Bool
+	mgr.OnFlush("otel-flush", func(ctx context.Context) error {
+		flushAlive.Store(ctx.Err() == nil)
+		return nil
+	})
+	mgr.OnCleanup("db-close", func(ctx context.Context) error {
+		cleanupAlive.Store(ctx.Err() == nil)
+		return nil
+	})
+
+	total, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	err := mgr.ShutdownWithContext(total)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected drain deadline exceeded error, got %v", err)
+	}
+	if !flushAlive.Load() || !cleanupAlive.Load() {
+		t.Fatalf("Phase 4 starved by Phase 3 timeout: flushAlive=%v cleanupAlive=%v", flushAlive.Load(), cleanupAlive.Load())
 	}
 }
 
@@ -354,25 +394,7 @@ func (c *fakePGConn) ExecContext(
 	return driver.RowsAffected(0), nil
 }
 
-type fakePGDialector struct {
-	conn *sql.DB
-}
-
-func (d fakePGDialector) Name() string { return "postgres" }
-
-func (d fakePGDialector) Initialize(db *gorm.DB) error {
-	db.ConnPool = d.conn
-	return nil
-}
-
-func (d fakePGDialector) Migrator(*gorm.DB) gorm.Migrator                { return nil }
-func (d fakePGDialector) DataTypeOf(*schema.Field) string                { return "" }
-func (d fakePGDialector) DefaultValueOf(*schema.Field) clause.Expression { return clause.Expr{} }
-func (d fakePGDialector) BindVarTo(clause.Writer, *gorm.Statement, any)  {}
-func (d fakePGDialector) QuoteTo(clause.Writer, string)                  {}
-func (d fakePGDialector) Explain(sql string, _ ...any) string            { return sql }
-
-func TestWithPGAdvisoryLockDoesNotPolluteGormStatement(t *testing.T) {
+func TestWithPGAdvisoryLockAcquiresAndReleasesOnDedicatedConn(t *testing.T) {
 	drv := &fakePGDriver{}
 	sql.Register("fake_pg_lifecycle_test", drv)
 	sqlDB, err := sql.Open("fake_pg_lifecycle_test", "")
@@ -381,22 +403,16 @@ func TestWithPGAdvisoryLockDoesNotPolluteGormStatement(t *testing.T) {
 	}
 	defer func() { _ = sqlDB.Close() }()
 
-	gdb, err := gorm.Open(fakePGDialector{conn: sqlDB}, &gorm.Config{})
-	if err != nil {
-		t.Fatalf("gorm.Open failed: %v", err)
-	}
-
-	err = WithPGAdvisoryLock(t.Context(), gdb, "goairix-app", func(lockedDB *gorm.DB) error {
-		// 模拟 gormigrate 先在 lockedDB 上调用 Table("migrations")
-		_ = lockedDB.Table("migrations")
-		// lockedDB 必须保持 clone=1 的根实例语义，Statement.Table 不得被污染为 "migrations"
-		if lockedDB.Statement != nil && lockedDB.Statement.Table != "" {
-			t.Fatalf("lockedDB.Statement.Table was polluted: %q", lockedDB.Statement.Table)
-		}
+	var ran bool
+	err = WithPGAdvisoryLock(t.Context(), sqlDB, "goairix-app", func() error {
+		ran = true
 		return nil
 	})
 	if err != nil {
 		t.Fatalf("WithPGAdvisoryLock failed: %v", err)
+	}
+	if !ran {
+		t.Fatal("expected callback to run under advisory lock")
 	}
 
 	want := []string{

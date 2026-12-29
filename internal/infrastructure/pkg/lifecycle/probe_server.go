@@ -139,7 +139,7 @@ func (ps *ProbeServer) Start() error {
 	return nil
 }
 
-// Shutdown 优雅关闭探针 HTTP 服务（幂等）。
+// Shutdown 优雅关闭探针 HTTP 服务（幂等）；超时后兜底强制关闭监听器。
 func (ps *ProbeServer) Shutdown(ctx context.Context) error {
 	ps.mu.Lock()
 	srv := ps.httpServer
@@ -148,7 +148,10 @@ func (ps *ProbeServer) Shutdown(ctx context.Context) error {
 	if srv == nil {
 		return nil
 	}
-	return srv.Shutdown(ctx)
+	if err := srv.Shutdown(ctx); err != nil {
+		return errors.Join(err, srv.Close())
+	}
+	return nil
 }
 
 func (ps *ProbeServer) handleStartup(w http.ResponseWriter, r *http.Request) {
