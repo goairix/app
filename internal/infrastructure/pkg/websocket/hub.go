@@ -3,6 +3,7 @@ package websocket
 import (
 	"context"
 	"sync"
+	"time"
 
 	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
@@ -42,14 +43,71 @@ func NewHub(tracer trace.Tracer) *Hub {
 	}
 }
 
-// Stop rejects new handshakes and cancels pending I/O. The channel closes after
+// Drain rejects new handshakes, lets in-flight message handlers finish and flush queued
+// outbound messages, sends RFC 6455 1001 CloseGoingAway to active clients, and force-closes
+// any remaining connections if ctx expires. The returned channel closes after every admitted
+// handshake, connection, and Disconnect cleanup has returned.
+func (h *Hub) Drain(ctx context.Context) <-chan struct{} {
+	grace := defaultCloseGrace
+	if deadline, ok := ctx.Deadline(); ok {
+		if remaining := time.Until(deadline); remaining > 0 {
+			grace = min(defaultCloseGrace, max(50*time.Millisecond, remaining/4))
+		} else {
+			grace = 0
+		}
+	}
+
+	h.mu.Lock()
+	first := !h.stopped
+	h.stopped = true
+	clients := make([]*Client, 0, len(h.clients))
+	for _, c := range h.clients {
+		clients = append(clients, c)
+	}
+	h.mu.Unlock()
+
+	if ctx.Err() != nil {
+		for _, c := range clients {
+			c.close()
+		}
+	} else {
+		for _, c := range clients {
+			c.startDrain(grace)
+		}
+		go func() {
+			select {
+			case <-h.done:
+			case <-ctx.Done():
+				h.mu.Lock()
+				remaining := make([]*Client, 0, len(h.clients))
+				for _, c := range h.clients {
+					remaining = append(remaining, c)
+				}
+				h.mu.Unlock()
+				for _, c := range remaining {
+					c.close()
+				}
+			}
+		}()
+	}
+
+	if first {
+		go func() {
+			h.handlers.Wait()
+			if h.registration != nil {
+				_ = h.registration.Unregister()
+			}
+			close(h.done)
+		}()
+	}
+	return h.done
+}
+
+// Stop rejects new handshakes and immediately cancels pending I/O. The channel closes after
 // every admitted handshake, connection and its recognition tasks have returned.
 func (h *Hub) Stop() <-chan struct{} {
 	h.mu.Lock()
-	if h.stopped {
-		h.mu.Unlock()
-		return h.done
-	}
+	first := !h.stopped
 	h.stopped = true
 	clients := make([]*Client, 0, len(h.clients))
 	for _, c := range h.clients {
@@ -60,13 +118,15 @@ func (h *Hub) Stop() <-chan struct{} {
 	for _, c := range clients {
 		c.close()
 	}
-	go func() {
-		h.handlers.Wait()
-		if h.registration != nil {
-			_ = h.registration.Unregister()
-		}
-		close(h.done)
-	}()
+	if first {
+		go func() {
+			h.handlers.Wait()
+			if h.registration != nil {
+				_ = h.registration.Unregister()
+			}
+			close(h.done)
+		}()
+	}
 	return h.done
 }
 

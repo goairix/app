@@ -51,7 +51,10 @@ func (h *Hub) Serve(
 	if err != nil {
 		id = uuid.New()
 	}
-	ctx, cancel := context.WithCancel(r.Context())
+	// Decouple upgraded connection lifetime from HTTP BaseContext cancellation so
+	// graceful Hub.Drain can finish in-flight messages, flush queued sends, and emit
+	// RFC 6455 1001 CloseGoingAway before cancelling the client context.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(r.Context()))
 	c := &Client{
 		conn:     conn,
 		handler:  handler,
@@ -61,6 +64,8 @@ func (h *Hub) Serve(
 		clientID: id.String(),
 		ctx:      ctx,
 		cancel:   cancel,
+		drainCh:  make(chan struct{}),
+		readDone: make(chan struct{}),
 	}
 	h.mu.Lock()
 	if h.stopped {
@@ -86,6 +91,7 @@ func (h *Hub) Serve(
 		c.writeMessage()
 	}()
 	defer func() {
+		close(c.readDone)
 		c.close()
 		<-written
 		handler.Disconnect(c.clientID)

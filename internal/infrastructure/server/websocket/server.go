@@ -106,26 +106,28 @@ func (s *Server) Start() error {
 // Addr returns the bound address after Start, including an assigned ephemeral port.
 func (s *Server) Addr() string { return s.addr }
 
-// Stop cancels handshakes and streams, closes upgraded connections and joins all
-// client workers. A caller can retry with a fresh context after a deadline.
+// Stop rejects new handshakes, gracefully drains upgraded connections (flushing queued
+// responses and sending RFC 6455 1001 CloseGoingAway), closes the listener, and joins
+// all client workers. A caller can retry with a fresh context after a deadline.
 func (s *Server) Stop(ctx context.Context) error {
-	done := s.hub.Stop()
+	done := s.hub.Drain(ctx)
 	s.cancel()
-	if err := s.wsServer.Shutdown(ctx); err != nil {
-		return errors.Join(err, s.wsServer.Close())
+	var err error
+	if e := s.wsServer.Shutdown(ctx); e != nil {
+		err = errors.Join(err, e, s.wsServer.Close())
 	}
 	// Shutdown can finish before Serve has registered its listener.
 	if s.serveDone != nil {
 		select {
 		case <-s.serveDone:
 		case <-ctx.Done():
-			return ctx.Err()
+			return errors.Join(err, ctx.Err())
 		}
 	}
 	select {
 	case <-done:
-		return ctx.Err()
+		return err
 	case <-ctx.Done():
-		return ctx.Err()
+		return errors.Join(err, ctx.Err())
 	}
 }
