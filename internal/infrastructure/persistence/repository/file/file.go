@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/goairix/app/internal/domain/file/model"
 	fileDomainRepository "github.com/goairix/app/internal/domain/file/repository"
@@ -61,17 +62,18 @@ func (repo *fileRepository) FindList(
 		return []model.File{}, 0, nil
 	}
 
-	// 白名单校验排序字段，避免非法列名注入。
+	// 白名单校验排序字段，返回编译期常量并使用结构化 clause.OrderByColumn，彻底消除注入与污点传播。
 	orderCol := allowedFileOrderColumn(query.OrderBy)
+	desc := true
 	if orderCol != "" {
-		orderType := "desc"
-		if strings.EqualFold(query.OrderType, "asc") {
-			orderType = "asc"
-		}
-		db = db.Order(orderCol + " " + orderType)
+		desc = !strings.EqualFold(query.OrderType, "asc")
 	} else {
-		db = db.Order("created_at desc")
+		orderCol = "created_at"
 	}
+	db = db.Order(clause.OrderByColumn{
+		Column: clause.Column{Name: orderCol},
+		Desc:   desc,
+	})
 
 	// 分页（强制默认与最大页大小，避免无 LIMIT 全表加载）
 	page := query.Page
@@ -100,8 +102,14 @@ func (repo *fileRepository) FindList(
 
 func allowedFileOrderColumn(column string) string {
 	switch strings.ToLower(strings.TrimSpace(column)) {
-	case "created_at", "size", "name", "media_type":
-		return strings.ToLower(strings.TrimSpace(column))
+	case "created_at":
+		return "created_at"
+	case "size":
+		return "size"
+	case "name":
+		return "name"
+	case "media_type":
+		return "media_type"
 	default:
 		return ""
 	}
