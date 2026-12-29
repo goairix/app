@@ -32,7 +32,10 @@ func NewFileService(
 }
 
 func (svc *FileService) RegisterMetadata() naming.Instance {
-	cfg := config.Current()
+	return svc.registerMetadata(config.Current())
+}
+
+func (svc *FileService) registerMetadata(cfg *config.Config) naming.Instance {
 	return naming.Instance{
 		ServiceName: "file.FileService",
 		Version:     cmp.Or(cfg.App.Version, defaultServiceVersion),
@@ -44,7 +47,7 @@ func (svc *FileService) RegisterMetadata() naming.Instance {
 
 func (svc *FileService) Metadata(_ context.Context, _ *commonV1.MetadataRequest) (*commonV1.MetadataResponse, error) {
 	cfg := config.Current()
-	meta := svc.RegisterMetadata()
+	meta := svc.registerMetadata(cfg)
 	return &commonV1.MetadataResponse{
 		Code:    commonV1.Code_SUCCESS,
 		Message: "success",

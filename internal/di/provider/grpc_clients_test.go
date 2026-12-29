@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/resolver"
@@ -38,7 +39,7 @@ func (c *stubRPCClient) Conn(name string, opts ...rpc.DialOption) (*grpc.ClientC
 	if c.closed {
 		return nil, rpc.ErrClientClosed
 	}
-	if conn, ok := c.conns[name]; ok {
+	if conn, ok := c.conns[name]; ok && conn.GetState() != connectivity.Shutdown {
 		return conn, nil
 	}
 	conn, err := c.dial(name, opts...)
@@ -287,4 +288,53 @@ func TestOutboundZeroConfigDiscovery(t *testing.T) {
 	require.Equal(t, 1, closes)
 	require.Equal(t, "passport.AccountService", <-closed)
 	require.Equal(t, "backend", <-closed)
+}
+
+func TestOutboundDialSelfHealsAfterConnShutdown(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Etcd.GRPC.Addr = "127.0.0.1:2379"
+	cfg.GRPCClient.Targets = map[string]config.GRPCTarget{
+		"fixed":     {Mode: "fixed", Address: "127.0.0.1:9000"},
+		"discovery": {Mode: "discovery", ServiceName: "passport.AccountService"},
+	}
+
+	var dials int
+	discover := func(_ *config.Config, baseOpts []rpc.ClientOption) (rpc.Client, io.Closer, error) {
+		b := manual.NewBuilderWithScheme("test")
+		cli, err := rpc.NewClient(append([]rpc.ClientOption{rpc.WithResolverBuilder(b)}, baseOpts...)...)
+		if err != nil {
+			return nil, nil, err
+		}
+		return &stubRPCClient{
+			dial: func(name string, opts ...rpc.DialOption) (*grpc.ClientConn, error) {
+				dials++
+				return cli.Conn(name, opts...)
+			},
+		}, nil, nil
+	}
+
+	clients, err := newGRPCClients(cfg, nil, discover)
+	require.NoError(t, err)
+	defer func() { require.NoError(t, clients.Close()) }()
+
+	// Fixed connection self-heals after external Close.
+	fixed1, err := clients.Dial("fixed")
+	require.NoError(t, err)
+	require.NoError(t, fixed1.Close())
+	require.Equal(t, connectivity.Shutdown, fixed1.GetState())
+	fixed2, err := clients.Dial("fixed")
+	require.NoError(t, err)
+	require.NotSame(t, fixed1, fixed2)
+	require.NotEqual(t, connectivity.Shutdown, fixed2.GetState())
+
+	// Discovery connection self-heals after external Close.
+	disc1, err := clients.Dial("discovery")
+	require.NoError(t, err)
+	require.NoError(t, disc1.Close())
+	require.Equal(t, connectivity.Shutdown, disc1.GetState())
+	disc2, err := clients.Dial("discovery")
+	require.NoError(t, err)
+	require.NotSame(t, disc1, disc2)
+	require.NotEqual(t, connectivity.Shutdown, disc2.GetState())
+	require.Equal(t, 2, dials)
 }

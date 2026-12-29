@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/propagation"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/keepalive"
 
 	"github.com/goairix/app/internal/infrastructure/config"
@@ -65,7 +66,7 @@ func (c *GRPCClients) dialLocked(name string) (*grpc.ClientConn, error) {
 	if c.closed {
 		return nil, rpc.ErrClientClosed
 	}
-	if conn, ok := c.conns[name]; ok {
+	if conn, ok := c.conns[name]; ok && conn.GetState() != connectivity.Shutdown {
 		return conn, nil
 	}
 
